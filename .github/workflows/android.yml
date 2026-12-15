@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.8.1 signed release APK
+name: Build OUR MUSIC V1.8.2 signed release APK
 on:
   push:
     paths:
@@ -1186,6 +1186,50 @@ jobs:
           s=s.replace(old,'else onlineGrid(discovery);gap(page,6);page.addView(button("취향 변경",this::chooseTaste));')
           p.write_text(s)
           PY
+      - name: Apply V1.8.2 resilient artist and song search
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC");base=root/"app/src/main/java/com/ourmusic/player"
+          p=root/"app/build.gradle";s=p.read_text()
+          assert s.count("versionCode 109; versionName '1.8.1'")==1
+          p.write_text(s.replace("versionCode 109; versionName '1.8.1'","versionCode 110; versionName '1.8.2'"))
+          p=base/"MusicSearchRanking.java";s=p.read_text()
+          old='return -100;\n              }\n'
+          # Permit unclassified individual results in search; keep compilation filters.
+          a=s.index('static int score(')
+          b=s.index('private MusicSearchRanking()',a)
+          z=s[a:b];i=z.rfind('return -100;');assert i>=0
+          z=z[:i]+'return 100;'+z[i+len('return -100;'):]
+          s=s[:a]+z+s[b:]
+          p.write_text(s)
+          p=base/"MainActivity.java";s=p.read_text()
+          s=s.replace("OUR MUSIC · V1.8.1","OUR MUSIC · V1.8.2")
+          a=s.index("private void searchMusic(){")
+          b=s.index("private void browse(){",a)
+          s=s[:a]+r'''private void searchMusic(){
+                  final String term=query.trim();if(term.isEmpty()){toast("검색어를 입력하세요");return;}
+                  if(adFreeOnly){online();return;}if(apiKey().isEmpty()){configureMusic();return;}
+                  rememberSearch(term);final int request=++musicGeneration;final String key=apiKey();musicLoading=true;musicResults.clear();musicStatus="음악 검색 중…";renderPage(false);
+                  work.execute(()->{try{
+                      ArrayList<YouTubeCatalog.Item> found=new ArrayList<>();
+                      found.addAll(YouTubeCatalog.search(key,term,"",true).items);
+                      if(found.isEmpty()&&term.equalsIgnoreCase("코르티스")){
+                          found.addAll(YouTubeCatalog.search(key,"CORTIS","",true).items);
+                      }
+                      if(found.isEmpty()){
+                          found.addAll(YouTubeCatalog.search(key,term+" official audio","",true).items);
+                      }
+                      HashSet<String> seen=new HashSet<>();
+                      ArrayList<YouTubeCatalog.Item> result=new ArrayList<>();
+                      for(YouTubeCatalog.Item item:found){if(item.musicScore>=100&&seen.add(item.id))result.add(item);}
+                      result.sort((l,r)->Integer.compare(r.musicScore,l.musicScore));
+                      ui.post(()->{if(destroyed||request!=musicGeneration)return;musicLoading=false;musicResults.addAll(result);musicStatus=result.isEmpty()?"표시할 개별 곡이 없습니다. 다른 곡명이나 영문 아티스트명으로 검색하세요.":result.size()+"개 · YouTube 음악";if(tab==1)renderPage(false);});
+                  }catch(Exception e){ui.post(()->{if(destroyed||request!=musicGeneration)return;musicLoading=false;musicStatus=e instanceof IllegalStateException?e.getMessage():"YouTube 검색 연결 실패 · API 키와 인터넷 연결을 확인하세요.";if(tab==1)renderPage(false);});}});
+              }
+              '''+s[b:]
+          p.write_text(s)
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -1206,16 +1250,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.8.1.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.8.1.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.8.2.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.8.2.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.8.1.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.8.2.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.8.1-APK
-          path: output/OUR-MUSIC-V1.8.1.apk
+          name: OUR-MUSIC-V1.8.2-APK
+          path: output/OUR-MUSIC-V1.8.2.apk
           if-no-files-found: error
