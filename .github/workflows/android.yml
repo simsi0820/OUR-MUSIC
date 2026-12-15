@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.9.1 signed release APK
+name: Build OUR MUSIC V1.9.2 signed release APK
 on:
   push:
     paths:
@@ -1428,6 +1428,105 @@ jobs:
           s=s.replace("네이티브 음원이 없을 때 공식 영상 플레이어 사용 · 화면 표시 및 서비스 조건 적용","공식 영상 보기 선택 시에만 별도 플레이어 표시")
           p.write_text(s)
           PY
+      - name: Apply V1.9.2 landscape album and lyrics switch
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC")
+          base=root/"app/src/main/java/com/ourmusic/player"
+          p=root/"app/build.gradle";s=p.read_text()
+          assert s.count("versionCode 112; versionName '1.9.1'")==1
+          p.write_text(s.replace("versionCode 112; versionName '1.9.1'","versionCode 113; versionName '1.9.2'"))
+          p=base/"MainActivity.java";s=p.read_text()
+          assert s.count("OUR MUSIC · V1.9.1")==1
+          s=s.replace("OUR MUSIC · V1.9.1","OUR MUSIC · V1.9.2")
+          a=s.index("private LinearLayout makePlayer(boolean wide){")
+          b=s.index("private final HashMap<String,Track> currentQueue",a)
+          s=s[:a]+r'''private LinearLayout makePlayer(boolean wide){
+                  boolean landscape=getResources().getConfiguration().screenWidthDp>getResources().getConfiguration().screenHeightDp
+                      && getResources().getConfiguration().screenWidthDp>=600;
+                  LinearLayout rootPlayer=vertical();pad(rootPlayer,landscape?24:16,8);
+                  rootPlayer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff373039,0xff202026,0xff111115}));
+                  LinearLayout head=horizontal();
+                  TextView close=button("⌄",()->revealPlayer(false));head.addView(close,new LinearLayout.LayoutParams(dp(42),dp(38)));
+                  TextView tag=txt("NOW PLAYING",12,0xffd4d0d4,true);tag.setGravity(Gravity.CENTER);head.addView(tag,new LinearLayout.LayoutParams(0,dp(38),1));
+                  favoriteButton=button("♡",this::favoriteCurrent);head.addView(favoriteButton,new LinearLayout.LayoutParams(dp(42),dp(38)));rootPlayer.addView(head);
+                  LinearLayout body=landscape?horizontal():vertical();body.setGravity(Gravity.CENTER);rootPlayer.addView(body,new LinearLayout.LayoutParams(-1,0,1));
+                  LinearLayout left=vertical();pad(left,landscape?12:4,4);
+                  if(landscape)body.addView(left,new LinearLayout.LayoutParams(0,-1,1f));else body.addView(left,new LinearLayout.LayoutParams(-1,0,1f));
+                  FrameLayout artwork=new FrameLayout(this);
+                  art=new ImageView(this){
+                      @Override protected void onMeasure(int w,int h){
+                          int side=Math.max(0,Math.min(MeasureSpec.getSize(w),MeasureSpec.getSize(h)));
+                          super.onMeasure(MeasureSpec.makeMeasureSpec(side,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(side,MeasureSpec.EXACTLY));
+                      }
+                  };
+                  art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                  art.setBackground(glass(14,true));
+                  art.setOutlineProvider(new android.view.ViewOutlineProvider(){@Override public void getOutline(View v,android.graphics.Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),dp(12));}});
+                  art.setClipToOutline(true);art.setElevation(dp(7));
+                  artwork.addView(art,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+                  left.addView(artwork,new LinearLayout.LayoutParams(-1,0,1));
+                  sourceLabel=txt("",11,0xffded9de,false);sourceLabel.setGravity(Gravity.CENTER);sourceLabel.setSingleLine();left.addView(sourceLabel,new LinearLayout.LayoutParams(-1,dp(26)));
+                  final ImageView image=art;
+                  rootPlayer.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
+                      android.graphics.drawable.Drawable previous;
+                      public boolean onPreDraw(){
+                          if(!rootPlayer.isAttachedToWindow())return true;
+                          android.graphics.drawable.Drawable d=image.getDrawable();
+                          if(d==previous)return true;previous=d;
+                          if(d instanceof android.graphics.drawable.BitmapDrawable){
+                              Bitmap bm=((android.graphics.drawable.BitmapDrawable)d).getBitmap();
+                              if(bm!=null&&!bm.isRecycled()&&bm.getConfig()!=Bitmap.Config.HARDWARE){
+                                  try{
+                                      int w=bm.getWidth(),h=bm.getHeight();
+                                      int c1=bm.getPixel(w/4,h/4),c2=bm.getPixel(3*w/4,h/2),c3=bm.getPixel(w/2,3*h/4);
+                                      rootPlayer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{ambient(c1,.48f),ambient(c2,.36f),ambient(c3,.26f)}));
+                                  }catch(Exception ignored){}
+                              }
+                          }else rootPlayer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff373039,0xff202026,0xff111115}));
+                          return true;
+                      }
+                  });
+                  FrameLayout right=new FrameLayout(this);
+                  if(landscape){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1f);lp.leftMargin=dp(22);body.addView(right,lp);}
+                  else body.addView(right,new LinearLayout.LayoutParams(-1,0,1f));
+                  ScrollView controlsScroll=new ScrollView(this);controlsScroll.setFillViewport(true);controlsScroll.setVerticalScrollBarEnabled(false);
+                  LinearLayout p=vertical();p.setGravity(Gravity.CENTER_VERTICAL);pad(p,landscape?18:4,4);
+                  controlsScroll.addView(p,new ScrollView.LayoutParams(-1,-2));right.addView(controlsScroll,new FrameLayout.LayoutParams(-1,-1));
+                  nowTitle=txt("재생할 음악 선택",landscape?25:21,WHITE,true);nowTitle.setMaxLines(2);nowTitle.setEllipsize(TextUtils.TruncateAt.END);p.addView(nowTitle);
+                  nowArtist=txt("OUR MUSIC",15,0xffded9de,false);nowArtist.setSingleLine();nowArtist.setEllipsize(TextUtils.TruncateAt.END);p.addView(nowArtist);gap(p,12);
+                  seek=new SeekBar(this);seek.setMax(1000);seek.setProgressTintList(android.content.res.ColorStateList.valueOf(WHITE));seek.setThumbTintList(android.content.res.ColorStateList.valueOf(WHITE));
+                  seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){tracking=true;}public void onStopTrackingTouch(SeekBar b){if(controller!=null&&controller.getDuration()>0)controller.seekTo(controller.getDuration()*b.getProgress()/1000);tracking=false;tap(b,true);}public void onProgressChanged(SeekBar b,int v,boolean u){}});
+                  p.addView(seek,new LinearLayout.LayoutParams(-1,dp(32)));time=txt("0:00 / 0:00",12,0xffded9de,false);time.setGravity(Gravity.CENTER);p.addView(time);gap(p,8);
+                  LinearLayout controls=horizontal();controls.setGravity(Gravity.CENTER);
+                  controls.addView(miniControl("⏮",()->{if(controller!=null)controller.seekToPrevious();}),new LinearLayout.LayoutParams(0,dp(60),1));
+                  playButton=miniControl("▶",()->{if(controller!=null){if(controller.isPlaying())controller.pause();else if(controller.getMediaItemCount()>0){if(controller.getPlaybackState()==Player.STATE_ENDED)controller.seekTo(0);controller.play();}else play(Collections.singletonList(DEMO),0);}});playButton.setTextSize(38);controls.addView(playButton,new LinearLayout.LayoutParams(0,dp(60),1));
+                  controls.addView(miniControl("⏭",()->{if(controller!=null)controller.seekToNext();}),new LinearLayout.LayoutParams(0,dp(60),1));p.addView(controls);gap(p,8);
+                  LinearLayout volumeRow=horizontal();volumeRow.addView(txt("♪",16,WHITE,false));SeekBar volume=new SeekBar(this);
+                  android.media.AudioManager manager=(android.media.AudioManager)getSystemService(AUDIO_SERVICE);
+                  volume.setMax(manager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
+                  volume.setProgress(manager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC));volume.setProgressTintList(android.content.res.ColorStateList.valueOf(WHITE));volume.setThumbTintList(android.content.res.ColorStateList.valueOf(WHITE));
+                  volume.setContentDescription("미디어 음량");volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}public void onProgressChanged(SeekBar b,int v,boolean user){if(user)manager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,v,0);}});
+                  volumeRow.addView(volume,new LinearLayout.LayoutParams(0,dp(34),1));volumeRow.addView(txt("♫",16,WHITE,false));p.addView(volumeRow);
+                  LinearLayout extras=horizontal();shuffleButton=button("⇄",()->{if(controller!=null)controller.setShuffleModeEnabled(!controller.getShuffleModeEnabled());});repeatButton=button("↻",()->{if(controller!=null)controller.setRepeatMode((controller.getRepeatMode()+1)%3);});
+                  extras.addView(shuffleButton,new LinearLayout.LayoutParams(0,dp(42),1));extras.addView(repeatButton,new LinearLayout.LayoutParams(0,dp(42),1));p.addView(extras);
+                  LinearLayout lyricHolder=vertical();pad(lyricHolder,landscape?16:5,5);lyricsPanel=new LyricsPanel(this,101);lyricsPanel.expandLyrics();lyricHolder.addView(lyricsPanel,new LinearLayout.LayoutParams(-1,0,1));right.addView(lyricHolder,new FrameLayout.LayoutParams(-1,-1));lyricHolder.setVisibility(View.GONE);
+                  LinearLayout footer=horizontal();
+                  TextView lyricKey=button("가사",()->{boolean show=lyricHolder.getVisibility()!=View.VISIBLE;controlsScroll.setVisibility(show?View.GONE:View.VISIBLE);lyricHolder.setVisibility(show?View.VISIBLE:View.GONE);});
+                  footer.addView(lyricKey,new LinearLayout.LayoutParams(0,dp(42),1));
+                  footer.addView(button("오디오",()->{lyricHolder.setVisibility(View.GONE);controlsScroll.setVisibility(View.VISIBLE);}),new LinearLayout.LayoutParams(0,dp(42),1));
+                  footer.addView(button("대기열",()->{if(controller==null)return;ArrayList<String> labels=new ArrayList<>();for(int i=0;i<controller.getMediaItemCount();i++){MediaMetadata md=controller.getMediaItemAt(i).mediaMetadata;labels.add((md.title==null?"음악":md.title).toString());}new AlertDialog.Builder(this).setTitle("재생 대기열").setItems(labels.toArray(new String[0]),(d,i)->{controller.seekToDefaultPosition(i);controller.play();}).setNegativeButton("닫기",null).show();}),new LinearLayout.LayoutParams(0,dp(42),1));
+                  rootPlayer.addView(footer);return rootPlayer;
+              }
+              private int ambient(int color,float scale){
+                  return android.graphics.Color.rgb(Math.min(255,22+(int)(android.graphics.Color.red(color)*scale)),Math.min(255,22+(int)(android.graphics.Color.green(color)*scale)),Math.min(255,25+(int)(android.graphics.Color.blue(color)*scale)));
+              }
+              '''+s[b:]
+          # Avoid displaying the original app header twice while the full player is open.
+          if s.count("root.addView(header);")==1:s=s.replace("root.addView(header);","if(!expanded)root.addView(header);",1)
+          p.write_text(s)
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -1448,16 +1547,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.1.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.1.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.2.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.2.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.1.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.2.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.9.1-APK
-          path: output/OUR-MUSIC-V1.9.1.apk
+          name: OUR-MUSIC-V1.9.2-APK
+          path: output/OUR-MUSIC-V1.9.2.apk
           if-no-files-found: error
