@@ -1,4 +1,4 @@
-name: Build OUR MUSIC 0.9 APK
+name: Build OUR MUSIC 0.10 APK
 on:
   push:
     paths:
@@ -30,17 +30,24 @@ jobs:
           log-accepted-android-sdk-licenses: 'false'
       - name: Install Android SDK packages
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-      - name: Fix ambiguous MediaController import
+      - name: Apply and verify 0.10 security review source
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
-          p = Path("source/OUR-MUSIC/app/src/main/java/com/ourmusic/player/MainActivity.java")
-          s = p.read_text(encoding="utf-8")
-          if "import androidx.media3.session.MediaController;" not in s:
-              s, n = re.subn(r"(package\s+com\.ourmusic\.player\s*;)", r"\1\nimport androidx.media3.session.MediaController;", s, count=1)
-              assert n == 1, "Package declaration not found"
+          import hashlib
+          root = Path("source/OUR-MUSIC")
+          def edit(name, replacements, expected):
+              p = root / name
+              s = p.read_text(encoding="utf-8")
+              for old, new in replacements:
+                  assert s.count(old) == 1, (name, old)
+                  s = s.replace(old, new, 1)
               p.write_text(s, encoding="utf-8")
+              assert hashlib.sha256(p.read_bytes()).hexdigest() == expected, name
+          edit("app/build.gradle", [("versionCode 9; versionName '0.9'", "versionCode 10; versionName '0.10'")], "030bbb91b5fc6b1d0c0a268f38f3a0afefcf867fb4a8e410ab9802e633370d73")
+          edit("app/src/main/AndroidManifest.xml", [('        <activity android:name=".MainActivity"', '        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="true"/>\n        <activity android:name=".MainActivity"')], "f806a63aa07ec1a70ca6f2c8ea849cb4af33a6052d7303abde0878520d894f0e")
+          edit("app/src/main/java/com/ourmusic/player/MainActivity.java", [("import androidx.media3.session.*;", "import androidx.media3.session.*;\nimport androidx.media3.session.MediaController;"), ("OUR MUSIC · 0.9 Lyrics Edition", "OUR MUSIC · 0.10 Security Review")], "26cb56228e9350617e0ba19d799b57ebe88ca254b9d8a05d40bc0a3b4c8b0f7e")
+          edit("app/src/main/java/com/ourmusic/player/StreamingActivity.java", [("web.getSettings().setAllowContentAccess(false);web.setWebChromeClient", "web.getSettings().setAllowContentAccess(false);web.getSettings().setSafeBrowsingEnabled(true);web.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);web.getSettings().setAllowFileAccessFromFileURLs(false);web.getSettings().setAllowUniversalAccessFromFileURLs(false);web.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);web.getSettings().setSupportMultipleWindows(false);web.setWebChromeClient"), ('if("https".equals(u.getScheme())){String url=u.toString();if(url.equals(embed))return false;external(url);}return true;', 'if("https".equals(u.getScheme())&&u.toString().equals(embed))return false;return true;')], "1abef8a41977abe9afcdd08fe73062b13a94ac52e2568066a43d2e9d39a77a26")
           PY
       - name: Compile and package APK
         working-directory: source/OUR-MUSIC
@@ -49,9 +56,9 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify source/OUR-MUSIC/app/build/outputs/apk/debug/app-debug.apk
           mkdir -p output
-          cp source/OUR-MUSIC/app/build/outputs/apk/debug/app-debug.apk output/OUR-MUSIC.apk
+          cp source/OUR-MUSIC/app/build/outputs/apk/debug/app-debug.apk output/OUR-MUSIC-0.10.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-APK
-          path: output/OUR-MUSIC.apk
+          name: OUR-MUSIC-0.10-APK
+          path: output/OUR-MUSIC-0.10.apk
           if-no-files-found: error
