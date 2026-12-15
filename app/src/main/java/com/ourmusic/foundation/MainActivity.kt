@@ -16,7 +16,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.ComposeView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import android.widget.FrameLayout
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import androidx.compose.ui.Alignment
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -51,6 +57,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+    private lateinit var glassNav: GlassNavView
+    private fun px(dp: Int)=(dp*resources.displayMetrics.density+.5f).toInt()
     private var player by mutableStateOf<MediaController?>(null)
     private lateinit var connection: ListenableFuture<MediaController>
     private val favorites = mutableStateListOf<String>()
@@ -90,7 +98,24 @@ class MainActivity : ComponentActivity() {
                 })
             } catch (_: Exception) { note="재생 서비스 연결 실패" }
         },ContextCompat.getMainExecutor(this))
-        setContent { MaterialTheme(colorScheme = darkColorScheme()) { Screen() } }
+        val frame=FrameLayout(this)
+        val host=ComposeView(this)
+        frame.addView(host,FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT))
+        glassNav=GlassNavView(this).apply { backdropHost=host }
+        val navParams=FrameLayout.LayoutParams(px(440),px(76),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin=px(8) }
+        frame.addView(glassNav,navParams)
+        frame.addOnLayoutChangeListener { _,left,_,right,_,_,_,_,_ ->
+            val w=(right-left-px(32)).coerceAtLeast(1).coerceAtMost(px(440))
+            if(navParams.width!=w){navParams.width=w;glassNav.layoutParams=navParams}
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(glassNav) { _,insets ->
+            val bottom=insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom+px(8)
+            if(navParams.bottomMargin!=bottom){navParams.bottomMargin=bottom;glassNav.layoutParams=navParams}
+            insets
+        }
+        setContentView(frame)
+        host.setContent { MaterialTheme(colorScheme = darkColorScheme()) { Screen() } }
+        ViewCompat.requestApplyInsets(glassNav)
     }
     private fun readSong(uri: Uri): Song {
         var title = uri.lastPathSegment ?: "음악"
@@ -129,38 +154,28 @@ class MainActivity : ComponentActivity() {
         c.prepare(); c.play()
     }
     @Composable private fun Screen() {
-        if(expanded && now!=null){ FullPlayer(); return }
         var tab by remember { mutableIntStateOf(0) }
         var query by remember { mutableStateOf("") }
         var artistFilter by remember { mutableStateOf<String?>(null) }
         var sort by remember { mutableStateOf(LocalMusicSort.TITLE_ASC) }
         var favoriteOnly by remember { mutableStateOf(false) }
+        val full=expanded && now!=null
+        SideEffect {
+            glassNav.visibility=if(full) View.GONE else View.VISIBLE
+            glassNav.onSelect={index->tab=index}
+            glassNav.select(tab)
+        }
+        if(full){ FullPlayer(); return }
+
         val sorted = songs.toList().sortedForLibrary(sort)
         val shown = when(tab) {
             1 -> sorted.filter { it.matchesSearch(query) }
             2 -> sorted.filter { (artistFilter == null || it.artist == artistFilter) && (!favoriteOnly || favorites.contains(it.videoId)) }
             else -> sorted
         }
-        Scaffold(bottomBar = {
-            Column {
-                now?.let { song ->
-                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f).clickable{expanded=true}) { Text(song.title,maxLines=1); Text(song.artist,style=MaterialTheme.typography.bodySmall,maxLines=1) }
-                        TextButton(onClick={player?.seekToPreviousMediaItem()}) { Text("이전") }
-                        TextButton(onClick={player?.let{if(it.isPlaying)it.pause() else it.play()}}) { Text(if(playing)"일시정지" else "재생") }
-                        TextButton(onClick={player?.seekToNextMediaItem()}) { Text("다음") }
-                    }
-                }
-                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=16.dp,vertical=8.dp), contentAlignment=Alignment.Center) {
-                    AndroidView(
-                        modifier=Modifier.widthIn(max=440.dp).fillMaxWidth().height(76.dp),
-                        factory={ context -> GlassNavView(context) },
-                        update={ view -> view.onSelect={ index -> tab=index };view.select(tab) }
-                    )
-                }
-            }
-        }) { inset ->
-            Column(Modifier.fillMaxSize().padding(inset).padding(16.dp)) {
+        Scaffold { inset ->
+            Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(top=inset.calculateTopPadding()).padding(horizontal=16.dp)) {
                 Text("OUR MUSIC",style=MaterialTheme.typography.headlineLarge)
                 Spacer(Modifier.height(12.dp))
                 if(tab==1) SearchField(query=query,onQueryChange={query=it},onSubmit={})
@@ -173,9 +188,18 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                LazyColumn {
+                LazyColumn(contentPadding=PaddingValues(bottom=if(now!=null)180.dp else 110.dp)) {
                     items(shown,key={it.videoId}) { song ->
                         ListItem(headlineContent={Text(song.title)},supportingContent={Text(song.artist+" · "+(song.albumName ?: ""))},trailingContent={TextButton(onClick={toggleFavorite(song)}){Text(if(favorites.contains(song.videoId))"♥" else "♡")}},modifier=Modifier.clickable{playList(shown,shown.indexOf(song))})
+                    }
+                }
+            }
+                now?.let { song ->
+                    Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom=86.dp,start=16.dp,end=16.dp).widthIn(max=440.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xe62b2a33)).padding(12.dp),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).clickable{expanded=true}) { Text(song.title,maxLines=1); Text(song.artist,style=MaterialTheme.typography.bodySmall,maxLines=1) }
+                        TextButton(onClick={player?.seekToPreviousMediaItem()}) { Text("⏮") }
+                        TextButton(onClick={player?.let{if(it.isPlaying)it.pause() else it.play()}}) { Text(if(playing)"Ⅱ" else "▶") }
+                        TextButton(onClick={player?.seekToNextMediaItem()}) { Text("⏭") }
                     }
                 }
             }

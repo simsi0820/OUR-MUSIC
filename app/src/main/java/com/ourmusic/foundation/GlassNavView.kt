@@ -15,10 +15,38 @@ import kotlin.math.*
 /**
  * Adapted from OUR MUSIC V1.9.5 magnetic liquid navigation.
  * Retains its lens geometry, damped spring, velocity stretch, gradient rim,
- * and icon magnetism. Live host refraction is not implemented in this bridge.
+ * and icon magnetism. The independent content host is sampled live through a GPU lens.
  */
 class GlassNavView(context: Context) : LinearLayout(context) {
     var onSelect: (Int) -> Unit = {}
+    var backdropHost: View?=null
+    private val hostLocation=IntArray(2)
+    private val navLocation=IntArray(2)
+    private val lensRenderer by lazy { if(android.os.Build.VERSION.SDK_INT>=33) runCatching { LiveGlassRenderer() }.getOrNull() else null }
+    private fun drawBackdrop(c:Canvas,shape:Path,zoom:Float) {
+        val host=backdropHost ?: return
+        if(!c.isHardwareAccelerated||host.width<=0||host.height<=0)return
+        host.getLocationInWindow(hostLocation);getLocationInWindow(navLocation)
+        val save=c.save()
+        try {
+            c.clipPath(shape)
+            if(zoom!=1f)c.scale(zoom,zoom,lens,height/2f)
+            c.translate((hostLocation[0]-navLocation[0]).toFloat(),(hostLocation[1]-navLocation[1]).toFloat())
+            host.draw(c)
+        } finally { c.restoreToCount(save) }
+    }
+    private val shellPath=Path()
+    private fun drawRefraction(c:Canvas,lift:Float) {
+        val host=backdropHost ?: return
+        if(!c.isHardwareAccelerated||host.width<=0||host.height<=0)return
+        host.getLocationInWindow(hostLocation);getLocationInWindow(navLocation)
+        val x=(hostLocation[0]-navLocation[0]).toFloat()
+        val y=(hostLocation[1]-navLocation[1]).toFloat()
+        val result=if(android.os.Build.VERSION.SDK_INT>=33) runCatching {
+            lensRenderer?.draw(c,host,x,y,width,height,gel,bounds,lift,dp(1f)) ?: false
+        }.getOrDefault(false) else false
+        if(!result)drawBackdrop(c,gel,1.10f+.075f*lift)
+    }
     private var selectedTab=0
     private var lens=-1f
     private var downX=0f
@@ -127,8 +155,10 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         if(lens<0||cell()<=0)return
         val h=height.toFloat()
         val rim=RectF(dp(1f),dp(10f),width-dp(1f),h-dp(10f))
+        shellPath.reset();shellPath.addRoundRect(rim,dp(28f),dp(28f),Path.Direction.CW)
+        drawBackdrop(c,shellPath,1f)
         pen.style=Paint.Style.FILL
-        pen.shader=LinearGradient(0f,rim.top,width.toFloat(),rim.bottom,intArrayOf(0xff34343d.toInt(),0xff202027.toInt(),0xff36363f.toInt()),null,Shader.TileMode.CLAMP)
+        pen.shader=LinearGradient(0f,rim.top,width.toFloat(),rim.bottom,intArrayOf(0x8434343d.toInt(),0x80202027.toInt(),0x8436363f.toInt()),null,Shader.TileMode.CLAMP)
         c.drawRoundRect(rim,dp(28f),dp(28f),pen)
         pen.shader=null;pen.style=Paint.Style.STROKE;pen.strokeWidth=dp(1f);pen.color=0x43ffffff
         c.drawRoundRect(rim,dp(28f),dp(28f),pen)
@@ -141,6 +171,7 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         gel.reset();gel.addRoundRect(bounds,round,round,Path.Direction.CW)
         pen.style=Paint.Style.FILL;pen.shader=null;pen.color=0x26000000
         c.save();c.translate(0f,dp(3f));c.drawPath(gel,pen);c.restore()
+        drawRefraction(c,lift)
         pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(0x44ffffff,0x0cffffff,0x0bffffff,0x31ffffff),floatArrayOf(0f,.29f,.69f,1f),Shader.TileMode.CLAMP)
         c.drawPath(gel,pen)
         val saved=c.save();c.clipPath(gel)
@@ -149,6 +180,10 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         pen.style=Paint.Style.STROKE;pen.strokeWidth=max(1f,dp(1f))
         pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(0xaaffffff.toInt(),0x36ffffff,0x12ffffff,0x77ffffff),floatArrayOf(0f,.25f,.68f,1f),Shader.TileMode.CLAMP)
         c.drawPath(gel,pen);pen.shader=null;pen.style=Paint.Style.FILL
+        if(isShown&&windowVisibility==View.VISIBLE){
+            if(dragging||motion?.isRunning==true)postInvalidateOnAnimation()
+            else postInvalidateDelayed(33)
+        }
     }
     private fun begin(e:MotionEvent){
         downX=e.x;lastX=e.x;lastAt=e.eventTime;velocity=0f;hover=selectedTab;dragging=false
