@@ -1,9 +1,10 @@
-name: Build OUR MUSIC V1.9.5 signed release APK
+name: Build OUR MUSIC V2.0 Alpha 11 prototype APK
 on:
   push:
     paths:
       - 'OUR-MUSIC-0.9-Lyrics.zip'
       - '.github/workflows/android.yml'
+      - 'tools/apply-alpha11.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -1881,6 +1882,8 @@ jobs:
           s=s.replace('.setDuration(open?620:420)','.setDuration(open?360:240)').replace('.setDuration(540)\n                      .setInterpolator(springCurve(6.5f,10.7f))','.setDuration(300)\n                      .setInterpolator(springCurve(6.5f,10.7f))')
           p.write_text(s)
           PY
+      - name: Apply independent Alpha 11 prototype
+        run: python3 tools/apply-alpha11.py source/OUR-MUSIC
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -1901,16 +1904,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.5.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.5.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha11.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha11.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.5.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha11.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.9.5-APK
-          path: output/OUR-MUSIC-V1.9.5.apk
+          name: OUR-MUSIC-V2.0-alpha11-APK
+          path: output/OUR-MUSIC-V2.0-alpha11.apk
           if-no-files-found: error
