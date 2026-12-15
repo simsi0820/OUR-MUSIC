@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V2.0 Alpha 7 signed APK
+name: Build OUR MUSIC V2.0 Alpha 8 signed APK
 on:
   push:
     paths:
@@ -2052,22 +2052,57 @@ jobs:
               };
               return new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context, http), extractors)''')
           PY
-      - name: Apply V2.0 alpha 7 studio audio DSP
+      - name: Apply V2.0 alpha 8 studio audio DSP and ReplayGain
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import shutil
           root=Path("source/OUR-MUSIC")
           base=root/"app/src/main/java/com/ourmusic/player"
-          for name in ("StudioDsp.java","StudioDspProcessor.java","StudioAudioSettings.java"):
+          for name in ("StudioDsp.java","StudioDspProcessor.java","StudioAudioSettings.java","ReplayGainEngine.java"):
               shutil.copyfile("engine/src/main/java/com/ourmusic/player/"+name,base/name)
           def edit(p,old,new):
               s=p.read_text()
               assert s.count(old)==1,(str(p),old)
               p.write_text(s.replace(old,new,1))
-          edit(root/"app/build.gradle","versionCode 122; versionName '2.0-alpha6'","versionCode 123; versionName '2.0-alpha7'")
-          edit(base/"MainActivity.java",'title("설정","OUR MUSIC · V2.0 Alpha 6");','title("설정","OUR MUSIC · V2.0 Alpha 7");section("Studio Audio");page.addView(button("10밴드 EQ · DSP · Hi-Res 모드",()->StudioAudioSettings.show(this)));page.addView(button("출력 장치 진단",()->StudioAudioSettings.report(this)));')
+          edit(root/"app/build.gradle","versionCode 122; versionName '2.0-alpha6'","versionCode 124; versionName '2.0-alpha8'")
+          edit(base/"MainActivity.java",'title("설정","OUR MUSIC · V2.0 Alpha 6");','title("설정","OUR MUSIC · V2.0 Alpha 8");section("Studio Audio");page.addView(button("10밴드 EQ · DSP · Hi-Res 모드",()->StudioAudioSettings.show(this)));page.addView(button("출력 장치 진단",()->StudioAudioSettings.report(this)));')
           PY
+      - name: Test Studio DSP numerical behavior
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cat > "$tmp/StudioDspTest.java" <<'JAVA'
+          package com.ourmusic.player;
+          import java.util.Arrays;
+          public final class StudioDspTest {
+              public static void main(String[] args) {
+                  int[] flat = new int[10];
+                  StudioDsp bypass = new StudioDsp(48000,2,flat,0,0,false,0,false);
+                  double[] x={0.25,-0.5};bypass.process(x);
+                  if(Math.abs(x[0]-.25)>1e-9 || Math.abs(x[1]+.5)>1e-9)throw new AssertionError("flat path");
+                  StudioDsp mono = new StudioDsp(48000,2,flat,0,0,true,0,false);
+                  x=new double[]{.8,-.4};mono.process(x);
+                  if(Math.abs(x[0]-.2)>1e-9 || Math.abs(x[1]-.2)>1e-9)throw new AssertionError("mono");
+                  StudioDsp balanced = new StudioDsp(48000,2,flat,0,100,false,0,false);
+                  x=new double[]{.4,.4};balanced.process(x);
+                  if(x[0]!=0||Math.abs(x[1]-.4)>1e-9)throw new AssertionError("balance");
+                  StudioDsp limit = new StudioDsp(48000,2,flat,0,0,false,0,true);
+                  x=new double[]{1,-1};limit.process(x);
+                  if(Math.abs(x[0])>Math.pow(10,-1.0/20)+1e-9)throw new AssertionError("limiter");
+                  int[] boosted=new int[10];Arrays.fill(boosted,6);
+                  StudioDsp extreme=new StudioDsp(96000,2,boosted,-18,0,false,30,true);
+                  for(int i=0;i<96000;i++){
+                      x[0]=Math.sin(i*.14);x[1]=Math.cos(i*.19);extreme.process(x);
+                      for(double y:x)if(!Double.isFinite(y)||Math.abs(y)>1)throw new AssertionError("finite output");
+                  }
+                  System.out.println("Studio DSP self-test passed");
+              }
+          }
+          JAVA
+          javac -d "$tmp" engine/src/main/java/com/ourmusic/player/StudioDsp.java "$tmp/StudioDspTest.java"
+          java -cp "$tmp" com.ourmusic.player.StudioDspTest
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -2088,16 +2123,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha7.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha7.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha8.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha8.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha7.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha8.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V2.0-alpha7-APK
-          path: output/OUR-MUSIC-V2.0-alpha7.apk
+          name: OUR-MUSIC-V2.0-alpha8-APK
+          path: output/OUR-MUSIC-V2.0-alpha8.apk
           if-no-files-found: error
