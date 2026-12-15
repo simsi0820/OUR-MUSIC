@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V2.0 Alpha 2 signed APK
+name: Build OUR MUSIC V2.0 Alpha 3 signed APK
 on:
   push:
     paths:
@@ -1947,6 +1947,37 @@ jobs:
           '''+s[b:]
           p.write_text(s)
           PY
+      - name: Apply V2.0 alpha 3 audio quality and network engines
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          root=Path("source/OUR-MUSIC")
+          base=root/"app/src/main/java/com/ourmusic/player"
+          for name in ("AudioQualityEngine.java","StreamingNetworkEngine.java"):
+              shutil.copyfile("engine/src/main/java/com/ourmusic/player/"+name,base/name)
+          def edit(p,old,new):
+              s=p.read_text()
+              assert s.count(old)==1,(str(p),old)
+              p.write_text(s.replace(old,new,1))
+          edit(root/"app/build.gradle","versionCode 118; versionName '2.0-alpha2'","versionCode 119; versionName '2.0-alpha3'")
+          edit(base/"MainActivity.java",'title("설정","OUR MUSIC · V2.0 Alpha 2");','title("설정","OUR MUSIC · V2.0 Alpha 3");section("오디오 품질");page.addView(button("오디오 엔진 · 이퀄라이저",()->AudioQualityEngine.showSettings(this)));')
+          p=base/"PlaybackService.java"
+          s=p.read_text()
+          assert s.count("private MediaSession session;")==1
+          s=s.replace("private MediaSession session;","private MediaSession session;\n    private AudioQualityEngine audioQuality;",1)
+          assert s.count("ExoPlayer player = NativePlaybackEngine.create(this);")==1
+          s=s.replace("ExoPlayer player = NativePlaybackEngine.create(this);","ExoPlayer player = NativePlaybackEngine.create(this);\n        audioQuality = new AudioQualityEngine(this, player);",1)
+          assert s.count("public void onDestroy() {")==1
+          s=s.replace("public void onDestroy() {","public void onDestroy() { if (audioQuality != null) { audioQuality.release(); audioQuality = null; }",1)
+          p.write_text(s)
+          p=root/"app/src/main/AndroidManifest.xml"
+          s=p.read_text()
+          if "android.permission.MODIFY_AUDIO_SETTINGS" not in s:
+              assert s.count("<application")==1
+              s=s.replace("<application",'<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>\n    <application',1)
+              p.write_text(s)
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -1967,16 +1998,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha2.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha2.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha3.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha3.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha2.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha3.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V2.0-alpha2-APK
-          path: output/OUR-MUSIC-V2.0-alpha2.apk
+          name: OUR-MUSIC-V2.0-alpha3-APK
+          path: output/OUR-MUSIC-V2.0-alpha3.apk
           if-no-files-found: error
