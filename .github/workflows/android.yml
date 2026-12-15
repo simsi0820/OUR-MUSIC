@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.9.8 Spotify linking APK
+name: Build OUR MUSIC V1.9.9 Spotify embedded player APK
 on:
   push:
     paths:
@@ -2001,6 +2001,64 @@ jobs:
           s=method(s,r"private\s+String\s+apiKey\(\)\s*\{",'        return "";')
           p.write_text(s,encoding="utf-8")
           PY
+      - name: Apply V1.9.9 official Spotify embedded player
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC")
+          p=root/"app/build.gradle";s=p.read_text()
+          assert s.count("versionCode 119; versionName '1.9.8'")==1
+          p.write_text(s.replace("versionCode 119; versionName '1.9.8'","versionCode 120; versionName '1.9.9'"))
+          p=root/"app/src/main/java/com/ourmusic/player/MainActivity.java";s=p.read_text()
+          def rep(old,new):
+              global s
+              assert s.count(old)==1,old
+              s=s.replace(old,new,1)
+          rep("OUR MUSIC · V1.9.8","OUR MUSIC · V1.9.9")
+          rep('private void spotifySharedLink(){',r'''private void showSpotifyEmbed(String value){
+                  Uri u=Uri.parse(value);
+                  if(!"https".equals(u.getScheme())||!"open.spotify.com".equals(u.getHost())||u.getUserInfo()!=null||u.getPort()!=-1||u.getPath()==null){toast("Spotify 공식 공유 링크를 입력하세요.");return;}
+                  java.util.regex.Matcher m=java.util.regex.Pattern.compile("/(?:intl-[a-zA-Z-]+/)?(track|album|playlist)/([A-Za-z0-9]{22})/?").matcher(u.getPath());
+                  if(!m.matches()){toast("Spotify 곡, 앨범 또는 재생목록 링크만 지원합니다.");return;}
+                  String canonical="https://open.spotify.com/"+m.group(1)+"/"+m.group(2);
+                  String embed="https://open.spotify.com/embed/"+m.group(1)+"/"+m.group(2);
+                  LinearLayout panel=vertical();pad(panel,12,12);
+                  panel.addView(txt("Spotify 공식 플레이어",20,WHITE,true));gap(panel,6);
+                  panel.addView(txt("계정, 브라우저 및 곡의 이용 조건에 따라 전체 재생 또는 미리듣기가 제공됩니다.",13,MUTED,false));gap(panel,12);
+                  android.webkit.WebView web=new android.webkit.WebView(this);
+                  android.webkit.WebSettings settings=web.getSettings();
+                  settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
+                  settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
+                  settings.setAllowFileAccessFromFileURLs(false);settings.setAllowUniversalAccessFromFileURLs(false);
+                  settings.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+                  settings.setMediaPlaybackRequiresUserGesture(true);
+                  settings.setJavaScriptCanOpenWindowsAutomatically(false);settings.setSupportMultipleWindows(false);
+                  if(android.os.Build.VERSION.SDK_INT>=26)settings.setSafeBrowsingEnabled(true);
+                  web.setWebViewClient(new android.webkit.WebViewClient(){
+                      @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView v,android.webkit.WebResourceRequest req){
+                          if(!req.isForMainFrame())return false;
+                          Uri next=req.getUrl();
+                          return !("https".equals(next.getScheme())&&"open.spotify.com".equals(next.getHost())&&next.getUserInfo()==null&&next.getPort()==-1&&next.getPath()!=null&&next.getPath().startsWith("/embed/"));
+                      }
+                  });
+                  web.setBackgroundColor(0xff191414);
+                  int height=Math.min(370,Math.max(200,getResources().getConfiguration().screenHeightDp-220));
+                  panel.addView(web,new LinearLayout.LayoutParams(-1,dp(height)));gap(panel,8);
+                  AlertDialog dialog=new AlertDialog.Builder(this).setView(panel)
+                      .setNeutralButton("Spotify에서 열기",(d,w)->openSpotifyLink(canonical))
+                      .setNegativeButton("닫기",null).create();
+                  dialog.setOnDismissListener(d->{web.stopLoading();panel.removeView(web);web.destroy();});
+                  if(controller!=null)controller.pause();
+                  dialog.show();
+                  web.loadDataWithBaseURL("https://appassets.androidplatform.net/","<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head><body style='margin:0;background:#191414'><iframe title='Spotify Embed' style='border-radius:12px;border:0' src='"+embed+"' width='100%' height='352' allowfullscreen allow='autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture'></iframe></body></html>","text/html","UTF-8",null);
+              }
+              private void spotifySharedLink(){''')
+          rep('new AlertDialog.Builder(this).setTitle("Spotify 공유 링크 열기").setView(entry)','new AlertDialog.Builder(this).setTitle("Spotify 앱 내부 플레이어").setView(entry)')
+          rep('if(uri.getPath()==null||!uri.getPath().matches("/(?:intl-[a-zA-Z-]+/)?(?:track|album|playlist|artist|episode|show)/[A-Za-z0-9]+")){toast("Spotify 곡 또는 재생목록 공유 링크를 입력하세요.");return;}\n                        openSpotifyLink(value);','showSpotifyEmbed(value);')
+          s=s.replace("Spotify 공유 링크 열기","Spotify 내부 플레이어")
+          rep('Spotify 앱 또는 웹에서 검색 결과와 재생을 이용합니다.','검색은 Spotify 앱 또는 웹에서 이용합니다. 공유 링크를 입력하면 앱 내부 공식 플레이어를 열 수 있습니다.')
+          p.write_text(s,encoding="utf-8")
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -2021,16 +2079,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.8.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.8.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.9.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.9.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.8.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.9.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.9.8-APK
-          path: output/OUR-MUSIC-V1.9.8.apk
+          name: OUR-MUSIC-V1.9.9-APK
+          path: output/OUR-MUSIC-V1.9.9.apk
           if-no-files-found: error
