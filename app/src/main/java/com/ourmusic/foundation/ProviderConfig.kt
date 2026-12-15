@@ -1,33 +1,32 @@
 package com.ourmusic.foundation
-
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.URI
 import java.util.Properties
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-enum class SourceProvider(val label: String) {
-    YOUTUBE("YouTube"), JELLYFIN("Jellyfin")
+enum class SourceProvider(val label:String,val audioQualityPotential:Boolean) {
+    YOUTUBE("YouTube Music",false), TIDAL("TIDAL",true), QOBUZ("Qobuz",true), SPOTIFY("Spotify",false)
 }
 
 data class ProviderConfig(
-    val provider: SourceProvider = SourceProvider.YOUTUBE,
-    val server: String = "",
-    val timeoutMs: Int = 10000,
-    val retries: Int = 1
+    val provider:SourceProvider=SourceProvider.YOUTUBE,
+    val enabled:List<SourceProvider> = listOf(SourceProvider.YOUTUBE),
+    val qualityFirst:Boolean = true,
+    val timeoutMs:Int=10000,
+    val retries:Int=1
 ) {
-    fun validated(): ProviderConfig {
-        require(timeoutMs in 3000..30000 && retries in 0..2) { "Timeout/retry 범위를 확인하세요." }
-        if (server.isNotBlank()) {
-            val uri = URI(server.trim())
-            require(uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null &&
-                uri.query == null && uri.fragment == null) { "HTTPS Jellyfin 서버 주소만 허용됩니다." }
-        }
-        return copy(server = server.trim().trimEnd('/'))
+    fun validated():ProviderConfig {
+        require(timeoutMs in 3000..30000 && retries in 0..2){"Timeout/retry 범위를 확인하세요."}
+        require(enabled.size in 1..SourceProvider.entries.size && enabled.distinct().size==enabled.size){"서비스 목록을 확인하세요."}
+        require(SourceProvider.YOUTUBE in enabled && provider in enabled){"기본 서비스와 현재 서비스를 활성화하세요."}
+        return this
     }
+    // This orders service suggestions only. Playback quality is controlled by each official service.
+    fun displayOrder():List<SourceProvider> =
+        if(qualityFirst)enabled.sortedByDescending{it.audioQualityPotential} else enabled
 }
 
 object ProviderConfigCodec {
@@ -56,11 +55,12 @@ object ProviderConfigCodec {
             }
         } else bytes
         val p = Properties().apply { load(data.inputStream()) }
-        require(p.getProperty("schema") == "1") { "지원하지 않는 설정 형식" }
-        require(p.stringPropertyNames().all { it in setOf("schema","provider","server","timeoutMs","retries") }) { "지원하지 않는 설정 항목" }
+        require(p.getProperty("schema") == "2") { "지원하지 않는 설정 형식" }
+        require(p.stringPropertyNames().all { it in setOf("schema","provider","enabled","qualityFirst","timeoutMs","retries") }) { "지원하지 않는 설정 항목" }
         return ProviderConfig(
             SourceProvider.valueOf(p.getProperty("provider", "YOUTUBE")),
-            p.getProperty("server", ""),
+            p.getProperty("enabled","YOUTUBE").split(",").map{SourceProvider.valueOf(it)},
+            p.getProperty("qualityFirst","true").toBooleanStrict(),
             p.getProperty("timeoutMs", "10000").toInt(),
             p.getProperty("retries", "1").toInt()
         ).validated()
@@ -68,7 +68,7 @@ object ProviderConfigCodec {
     fun encode(config: ProviderConfig, output: OutputStream, zipped: Boolean) {
         val v = config.validated()
         val p = Properties().apply {
-            setProperty("schema","1"); setProperty("provider",v.provider.name); setProperty("server",v.server)
+            setProperty("schema","2"); setProperty("provider",v.provider.name); setProperty("enabled",v.enabled.joinToString(","){it.name}); setProperty("qualityFirst",v.qualityFirst.toString())
             setProperty("timeoutMs",v.timeoutMs.toString()); setProperty("retries",v.retries.toString())
         }
         if (zipped) ZipOutputStream(output).use { zip ->

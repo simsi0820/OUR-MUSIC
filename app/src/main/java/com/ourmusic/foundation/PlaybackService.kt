@@ -8,10 +8,6 @@ import android.media.audiofx.Equalizer
 import android.media.audiofx.PresetReverb
 import androidx.media3.common.AuxEffectInfo
 import android.net.Uri
-import android.os.Bundle
-import android.os.Handler
-import androidx.media3.common.Player
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.MediaItem
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -66,21 +62,6 @@ class PlaybackService : MediaSessionService() {
             p.setAuxEffectInfo(AuxEffectInfo(r.id,audioPrefs.getFloat("reverb_level",.25f).coerceIn(0f,.65f)))
         }catch(_:Exception){reverb?.release();reverb=null;try{p.setAuxEffectInfo(AuxEffectInfo(0,0f))}catch(_:Exception){}}
     }
-    private fun resolvePersonal(item:MediaItem,includeCurrent:Boolean):MediaItem? {
-        val store=PersonalSourceStore(this)
-        val extras=Bundle(item.mediaMetadata.extras ?: Bundle())
-        val alternates=if(store.fallback)extras.getStringArrayList("own_fallback").orEmpty().filter{it.startsWith("owned:")}.distinct().take(8) else emptyList()
-        val candidates=(if(includeCurrent)listOf(item.mediaId) else emptyList())+alternates.filter{it!=item.mediaId}
-        for(id in candidates){
-            val uri=store.stream(id) ?: continue
-            val profileId=id.split(':').getOrNull(1)
-            extras.putString("own_source",store.profiles.firstOrNull{it.id==profileId}?.name ?: "개인 서버")
-            extras.putStringArrayList("own_fallback",ArrayList(candidates.dropWhile{it!=id}.drop(1)))
-            return item.buildUpon().setMediaId(id).setUri(uri)
-                .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
-        }
-        return null
-    }
     override fun onCreate() {
         super.onCreate()
         audioPrefs=getSharedPreferences("audio_v3",Context.MODE_PRIVATE)
@@ -89,20 +70,6 @@ class PlaybackService : MediaSessionService() {
         engine=player
         player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
         player.setHandleAudioBecomingNoisy(true)
-        player.addListener(object:Player.Listener {
-            override fun onPlayerError(error:PlaybackException) {
-                val item=player.currentMediaItem ?: return
-                if(!item.mediaId.startsWith("owned:"))return
-                val next=resolvePersonal(item,false) ?: return
-                val index=player.currentMediaItemIndex
-                val position=player.currentPosition.coerceAtLeast(0L)
-                val resume=player.playWhenReady
-                Handler(player.applicationLooper).post {
-                    if(engine!==player || player.currentMediaItem?.mediaId!=item.mediaId || index !in 0 until player.mediaItemCount)return@post
-                    try{player.replaceMediaItem(index,next);player.seekTo(index,position);player.prepare();player.playWhenReady=resume}catch(_:Exception){}
-                }
-            }
-        })
         player.addAnalyticsListener(object:AnalyticsListener {
             override fun onAudioSessionIdChanged(eventTime:AnalyticsListener.EventTime,audioSessionId:Int) {
                 sessionId=audioSessionId;updateEq()
@@ -114,13 +81,10 @@ class PlaybackService : MediaSessionService() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, player).setSessionActivity(open).setCallback(object:MediaSession.Callback {
             override fun onAddMediaItems(mediaSession:MediaSession,controller:MediaSession.ControllerInfo,mediaItems:List<MediaItem>):ListenableFuture<List<MediaItem>> {
-                val store=ProviderStore(this@PlaybackService)
                 val valid=mediaItems.mapNotNull { item ->
                     val id=item.mediaId
-                    if(id.startsWith("owned:"))return@mapNotNull resolvePersonal(item,true)
                     val uri=when {
                         id.startsWith("content://")->Uri.parse(id)
-                        id.startsWith("jellyfin:")->store.stream(id.removePrefix("jellyfin:"))
                         else->null
                     }
                     uri?.let {item.buildUpon().setUri(it).build()}
