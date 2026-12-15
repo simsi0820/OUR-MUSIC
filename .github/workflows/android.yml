@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.9.5 signed release APK
+name: Build OUR MUSIC V2.0 Alpha 1 signed APK
 on:
   push:
     paths:
@@ -1881,6 +1881,41 @@ jobs:
           s=s.replace('.setDuration(open?620:420)','.setDuration(open?360:240)').replace('.setDuration(540)\n                      .setInterpolator(springCurve(6.5f,10.7f))','.setDuration(300)\n                      .setInterpolator(springCurve(6.5f,10.7f))')
           p.write_text(s)
           PY
+      - name: Apply V2.0 alpha engine separation
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          root=Path("source/OUR-MUSIC")
+          base=root/"app/src/main/java/com/ourmusic/player"
+          shutil.copyfile("engine/src/main/java/com/ourmusic/player/MusicEngine.java",base/"MusicEngine.java")
+          def edit(p,old,new):
+              s=p.read_text()
+              assert s.count(old)==1,(str(p),old)
+              p.write_text(s.replace(old,new,1))
+          edit(root/"app/build.gradle","versionCode 116; versionName '1.9.5'","versionCode 117; versionName '2.0-alpha1'")
+          p=base/"MainActivity.java";s=p.read_text()
+          a=s.index("private Track nativeMatch(YouTubeCatalog.Item item){")
+          b=s.index("private void openMusic(YouTubeCatalog.Item item)",a)
+          s=s[:a]+'''private Track nativeMatch(YouTubeCatalog.Item item){
+                  return MusicEngine.matchLocal(item,linkedLocal(item),library,sources().getBoolean("automatic_local_match",true));
+              }
+              '''+s[b:]
+          a=s.index("private void openMusic(YouTubeCatalog.Item item)")
+          b=s.index("private void linkLocal(",a)
+          z=s[a:b]
+          i=z.index("ArrayList<Track> queue=new ArrayList<>();")
+          j=z.index("play(queue,index);",i)+len("play(queue,index);")
+          z=z[:i]+'''MusicEngine.QueueSelection selection=MusicEngine.localQueue(selected,new ArrayList<>(tab==1?musicResults:discovery),this::nativeMatch);
+                          play(selection.tracks,selection.index);'''+z[j:]
+          s=s[:a]+z+s[b:]
+          assert s.count("AudiusCatalog.search(term)")==1
+          s=s.replace("AudiusCatalog.search(term)","MusicEngine.searchPublicAudio(term)",1)
+          assert s.count("OUR MUSIC · V1.9.5")==1
+          s=s.replace("OUR MUSIC · V1.9.5","OUR MUSIC · V2.0 Alpha 1",1)
+          p.write_text(s)
+          edit(base/"PlaybackService.java","AudiusCatalog.accepts(u)","MusicEngine.acceptsPublicStream(u)")
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -1901,16 +1936,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.5.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.5.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha1.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha1.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.5.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.9.5-APK
-          path: output/OUR-MUSIC-V1.9.5.apk
+          name: OUR-MUSIC-V2.0-alpha1-APK
+          path: output/OUR-MUSIC-V2.0-alpha1.apk
           if-no-files-found: error
