@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.9.2 signed release APK
+name: Build OUR MUSIC V1.9.3 signed release APK
 on:
   push:
     paths:
@@ -1527,6 +1527,118 @@ jobs:
           if s.count("root.addView(header);")==1:s=s.replace("root.addView(header);","if(!expanded)root.addView(header);",1)
           p.write_text(s)
           PY
+      - name: Apply V1.9.3 spring motion system
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC");base=root/"app/src/main/java/com/ourmusic/player"
+          p=root/"app/build.gradle";s=p.read_text()
+          assert s.count("versionCode 113; versionName '1.9.2'")==1
+          p.write_text(s.replace("versionCode 113; versionName '1.9.2'","versionCode 114; versionName '1.9.3'"))
+          p=base/"MainActivity.java";s=p.read_text()
+          def rep(old,new):
+              global s
+              assert s.count(old)==1,old
+              s=s.replace(old,new,1)
+          rep("OUR MUSIC · V1.9.2","OUR MUSIC · V1.9.3")
+          a=s.index("private void elasticPress(View v){")
+          b=s.index("private void build()",a)
+          s=s[:a]+r'''private int playerMotionToken=0;
+              private android.animation.TimeInterpolator springCurve(float damping,float frequency){
+                  final float end=(float)(1-Math.exp(-damping)*Math.cos(frequency));
+                  return input->{
+                      if(input<=0)return 0;if(input>=1)return 1;
+                      return (float)(1-Math.exp(-damping*input)*Math.cos(frequency*input))/end;
+                  };
+              }
+              private void resetMotion(View v){
+                  v.animate().withEndAction(null).cancel();
+                  v.setAlpha(1f);v.setScaleX(1f);v.setScaleY(1f);v.setTranslationX(0);v.setTranslationY(0);
+              }
+              private void elasticPress(View v){
+                  v.setOnTouchListener((view,event)->{
+                      if(!motionEnabled()){resetMotion(view);return false;}
+                      int action=event.getActionMasked();
+                      if(action==MotionEvent.ACTION_DOWN){
+                          view.animate().withEndAction(null).cancel();
+                          view.animate().scaleX(.92f).scaleY(.94f).setDuration(115).setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f)).start();
+                      }else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+                          view.animate().withEndAction(null).cancel();
+                          view.animate().scaleX(1f).scaleY(1f).setDuration(520).setInterpolator(springCurve(5.8f,13.2f)).start();
+                      }
+                      return false;
+                  });
+              }
+              private void revealPlayer(boolean open){
+                  final int token=++playerMotionToken;
+                  if(!motionEnabled()){expanded=open;build();return;}
+                  if(!open&&expanded&&playerPanel!=null&&playerPanel.isAttachedToWindow()){
+                      final View outgoing=playerPanel;
+                      outgoing.animate().withEndAction(null).cancel();
+                      outgoing.animate().alpha(.25f).scaleX(.92f).scaleY(.92f).translationY(dp(46)).setDuration(235)
+                          .setInterpolator(new android.view.animation.AccelerateInterpolator(1.3f))
+                          .withEndAction(()->{if(token!=playerMotionToken)return;expanded=false;build();animatePlayerEntrance(stage,false);}).start();
+                      return;
+                  }
+                  expanded=open;build();animatePlayerEntrance(open?playerPanel:stage,open);
+              }
+              private void animatePlayerEntrance(View target,boolean open){
+                  if(target==null||!motionEnabled())return;
+                  resetMotion(target);target.setAlpha(.58f);target.setScaleX(open?.93f:.98f);target.setScaleY(open?.93f:.98f);target.setTranslationY(dp(open?42:12));
+                  target.animate().alpha(1).scaleX(1).scaleY(1).translationY(0).setDuration(open?620:420)
+                      .setInterpolator(springCurve(6.4f,11.6f)).withEndAction(this::refreshGlass).start();
+              }
+              private void switchPlayerPane(View incoming,View outgoing,boolean forward){
+                  incoming.animate().withEndAction(null).cancel();outgoing.animate().withEndAction(null).cancel();
+                  if(!motionEnabled()){resetMotion(incoming);resetMotion(outgoing);incoming.setVisibility(View.VISIBLE);outgoing.setVisibility(View.GONE);return;}
+                  boolean alreadyVisible=incoming.getVisibility()==View.VISIBLE;
+                  if(!alreadyVisible){incoming.setAlpha(0f);incoming.setScaleX(.975f);incoming.setScaleY(.975f);incoming.setTranslationX(dp(forward?28:-28));}
+                  incoming.setVisibility(View.VISIBLE);incoming.bringToFront();
+                  outgoing.setEnabled(false);incoming.setEnabled(true);
+                  if(outgoing.getVisibility()==View.VISIBLE){
+                      outgoing.animate().alpha(0f).translationX(dp(forward?-20:20)).scaleX(.985f).scaleY(.985f).setDuration(220)
+                          .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f))
+                          .withEndAction(()->{outgoing.setVisibility(View.GONE);resetMotion(outgoing);outgoing.setEnabled(true);}).start();
+                  }else{resetMotion(outgoing);outgoing.setEnabled(true);}
+                  incoming.animate().alpha(1f).translationX(0f).scaleX(1f).scaleY(1f).setDuration(540)
+                      .setInterpolator(springCurve(6.5f,10.7f)).withEndAction(()->{incoming.setAlpha(1f);refreshGlass();}).start();
+              }
+              '''+s[b:]
+          rep('TextView lyricKey=button("가사",()->{boolean show=lyricHolder.getVisibility()!=View.VISIBLE;controlsScroll.setVisibility(show?View.GONE:View.VISIBLE);lyricHolder.setVisibility(show?View.VISIBLE:View.GONE);});',
+              'final boolean[] lyricsShown={false};TextView lyricKey=button("가사",()->{lyricsShown[0]=!lyricsShown[0];if(lyricsShown[0])switchPlayerPane(lyricHolder,controlsScroll,true);else switchPlayerPane(controlsScroll,lyricHolder,false);});')
+          rep('footer.addView(button("오디오",()->{lyricHolder.setVisibility(View.GONE);controlsScroll.setVisibility(View.VISIBLE);}),','footer.addView(button("오디오",()->{if(lyricsShown[0]){lyricsShown[0]=false;switchPlayerPane(controlsScroll,lyricHolder,false);}}),')
+          rep('if(d==previous)return true;previous=d;',r'''if(d==previous)return true;previous=d;
+                          if(d!=null&&motionEnabled()){
+                              image.animate().withEndAction(null).cancel();
+                              image.setScaleX(.95f);image.setScaleY(.95f);image.setAlpha(.65f);
+                              image.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(560).setInterpolator(springCurve(6.2f,12f)).start();
+                          }else resetMotion(image);''')
+          rep('android.graphics.drawable.Drawable previous;',r'''android.graphics.drawable.Drawable previous;
+                      int[] colors={0xff373039,0xff202026,0xff111115};
+                      android.animation.ValueAnimator paletteMotion;
+                      void palette(int[] next){
+                          if(paletteMotion!=null)paletteMotion.cancel();
+                          final int[] from=colors.clone();
+                          if(!motionEnabled()){colors=next;rootPlayer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,colors));return;}
+                          GradientDrawable gradient=new GradientDrawable(GradientDrawable.Orientation.TL_BR,from);
+                          rootPlayer.setBackground(gradient);
+                          paletteMotion=android.animation.ValueAnimator.ofFloat(0f,1f);
+                          paletteMotion.setDuration(460);paletteMotion.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+                          android.animation.ArgbEvaluator eval=new android.animation.ArgbEvaluator();
+                          paletteMotion.addUpdateListener(anim->{
+                              if(!rootPlayer.isAttachedToWindow()){anim.cancel();return;}
+                              float t=(Float)anim.getAnimatedValue();
+                              colors=new int[]{(Integer)eval.evaluate(t,from[0],next[0]),(Integer)eval.evaluate(t,from[1],next[1]),(Integer)eval.evaluate(t,from[2],next[2])};
+                              gradient.setColors(colors);
+                          });
+                          paletteMotion.start();
+                      }''')
+          rep('rootPlayer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{ambient(c1,.48f),ambient(c2,.36f),ambient(c3,.26f)}));','palette(new int[]{ambient(c1,.48f),ambient(c2,.36f),ambient(c3,.26f)});')
+          rep('}else rootPlayer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff373039,0xff202026,0xff111115}));','}else palette(new int[]{0xff373039,0xff202026,0xff111115});')
+          old='if(animate&&motionEnabled()){page.setAlpha(.35f);page.setTranslationY(dp(14));page.setScaleX(.988f);page.setScaleY(.988f);page.animate().alpha(1).translationY(0).scaleX(1).scaleY(1).setDuration(420).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).setUpdateListener(a->refreshGlass()).withEndAction(this::refreshGlass).start();}'
+          rep(old,'if(animate&&motionEnabled()){resetMotion(page);page.setAlpha(.58f);page.setTranslationY(dp(12));page.setScaleX(.98f);page.setScaleY(.98f);page.animate().setUpdateListener(null).alpha(1).translationY(0).scaleX(1).scaleY(1).setDuration(480).setInterpolator(springCurve(6.4f,10.8f)).withEndAction(this::refreshGlass).start();}')
+          p.write_text(s)
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -1547,16 +1659,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.2.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.2.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.3.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.3.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.2.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.3.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.9.2-APK
-          path: output/OUR-MUSIC-V1.9.2.apk
+          name: OUR-MUSIC-V1.9.3-APK
+          path: output/OUR-MUSIC-V1.9.3.apk
           if-no-files-found: error
