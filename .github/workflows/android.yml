@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.9.9 Spotify embedded player APK
+name: Build OUR MUSIC V2.0 Spotify catalog search APK
 on:
   push:
     paths:
@@ -2065,6 +2065,166 @@ jobs:
           rep('Spotify 앱 또는 웹에서 검색 결과와 재생을 이용합니다.','검색은 Spotify 앱 또는 웹에서 이용합니다. 공유 링크를 입력하면 앱 내부 공식 플레이어를 열 수 있습니다.')
           p.write_text(s,encoding="utf-8")
           PY
+      - name: Apply V2.0 in-app Spotify catalog search
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root=Path("source/OUR-MUSIC")
+          base=root/"app/src/main/java/com/ourmusic/player"
+          p=root/"app/build.gradle";s=p.read_text()
+          assert s.count("versionCode 120; versionName '1.9.9'")==1
+          p.write_text(s.replace("versionCode 120; versionName '1.9.9'","versionCode 121; versionName '2.0'"))
+          p=base/"MainActivity.java";s=p.read_text()
+          s=s.replace("OUR MUSIC · V1.9.9","OUR MUSIC · V2.0")
+          a=s.index("private void openSpotifySearch(String term){")
+          b=s.index("private void showSpotifyEmbed(",a)
+          s=s[:a]+'''private void openSpotifySearch(String term){
+                  if(term.trim().isEmpty()){toast("검색어를 입력하세요");return;}
+                  startActivity(new Intent(this,SpotifySearchActivity.class).putExtra("query",term.trim()));
+              }
+              '''+s[b:]
+          s=s.replace("Spotify에서 검색","음악 검색").replace("검색은 Spotify 앱 또는 웹에서 이용합니다. 공유 링크를 입력하면 앱 내부 공식 플레이어를 열 수 있습니다.","검색 결과는 OUR MUSIC 내부에 표시됩니다. 처음에는 Spotify 개발자 앱 연결이 필요합니다.")
+          p.write_text(s,encoding="utf-8")
+          p=root/"app/src/main/AndroidManifest.xml";s=p.read_text()
+          assert s.count('<activity android:name=".MainActivity"')==1
+          s=s.replace('<activity android:name=".MainActivity"','''<activity android:name=".SpotifySearchActivity" android:exported="true" android:launchMode="singleTop">
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW"/>
+                          <category android:name="android.intent.category.DEFAULT"/>
+                          <category android:name="android.intent.category.BROWSABLE"/>
+                          <data android:scheme="com.ourmusic.player.spotify" android:host="callback"/>
+                      </intent-filter>
+                  </activity>
+                  <activity android:name=".MainActivity"''',1)
+          p.write_text(s,encoding="utf-8")
+          (base/"SpotifySearchActivity.java").write_text(r'''package com.ourmusic.player;
+
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.util.Base64;
+          import android.view.View;
+          import android.widget.*;
+          import android.webkit.*;
+          import org.json.*;
+          import java.io.*;
+          import java.net.*;
+          import java.nio.charset.StandardCharsets;
+          import java.security.*;
+          import java.util.concurrent.*;
+
+          public class SpotifySearchActivity extends Activity {
+              private static final String REDIRECT="com.ourmusic.player.spotify://callback";
+              private final ExecutorService worker=Executors.newSingleThreadExecutor();
+              private LinearLayout result;
+              private EditText query;
+              private TextView status;
+              private SharedPreferences prefs;
+              private static volatile String token="",tokenClient="";
+              private static volatile long tokenUntil=0;
+              private int serial=0;
+              private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
+              private TextView label(String text,int size){TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(0xffeeeeee);t.setPadding(0,dp(6),0,dp(6));return t;}
+              private void button(LinearLayout host,String text,Runnable action){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setOnClickListener(v->action.run());host.addView(b,new LinearLayout.LayoutParams(-1,-2));}
+              @Override public void onCreate(Bundle saved){super.onCreate(saved);
+                  prefs=getSharedPreferences("spotify_catalog",MODE_PRIVATE);
+                  LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(dp(16),dp(12),dp(16),dp(12));layout.setBackgroundColor(0xff171717);
+                  button(layout,"‹ OUR MUSIC",this::finish);
+                  layout.addView(label("Spotify 음악 검색",25));
+                  query=new EditText(this);query.setSingleLine(true);query.setTextColor(0xffeeeeee);query.setHintTextColor(0xffaaaaaa);query.setHint("곡명 · 아티스트");
+                  String initial=getIntent().getStringExtra("query");query.setText(initial!=null?initial:prefs.getString("pending_query",""));
+                  layout.addView(query);button(layout,"검색",this::search);
+                  button(layout,"Spotify 계정 연결",this::configure);
+                  status=label("",14);layout.addView(status);
+                  ScrollView sc=new ScrollView(this);result=new LinearLayout(this);result.setOrientation(1);sc.addView(result);layout.addView(sc,new LinearLayout.LayoutParams(-1,0,1));setContentView(layout);
+                  query.setOnEditorActionListener((v,id,e)->{search();return true;});
+                  if(getIntent().getData()!=null)callback(getIntent());else if(initial!=null)search();
+              }
+              @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);callback(intent);}
+              @Override protected void onDestroy(){serial++;worker.shutdownNow();super.onDestroy();}
+              private void configure(){
+                  EditText field=new EditText(this);field.setSingleLine(true);field.setHint("Spotify Client ID");field.setText(prefs.getString("client_id",""));
+                  new AlertDialog.Builder(this).setTitle("Spotify 개발자 앱 연결")
+                    .setMessage("Spotify Developer Dashboard에 등록한 Client ID를 입력하세요. Redirect URI: "+REDIRECT+"\nClient Secret은 입력하지 마세요.")
+                    .setView(field).setPositiveButton("계정 연결",(d,w)->{
+                        String id=field.getText().toString().trim();
+                        if(!id.matches("[A-Fa-f0-9]{32}")){status.setText("올바른 Client ID를 입력하세요.");return;}
+                        prefs.edit().putString("client_id",id).apply();token="";tokenUntil=0;authorize(id);
+                    }).setNegativeButton("취소",null).show();
+              }
+              private String random(){byte[] b=new byte[32];new SecureRandom().nextBytes(b);return Base64.encodeToString(b,Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);}
+              private void authorize(String id){
+                  try{
+                      String verifier=random(),state=random();
+                      String challenge=Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)),Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);
+                      prefs.edit().putString("state",state).putString("verifier",verifier).putString("pending_query",query.getText().toString()).putLong("started",System.currentTimeMillis()).commit();
+                      Uri url=Uri.parse("https://accounts.spotify.com/authorize").buildUpon().appendQueryParameter("client_id",id).appendQueryParameter("response_type","code").appendQueryParameter("redirect_uri",REDIRECT).appendQueryParameter("state",state).appendQueryParameter("code_challenge_method","S256").appendQueryParameter("code_challenge",challenge).build();
+                      startActivity(new Intent(Intent.ACTION_VIEW,url));
+                      status.setText("Spotify 인증을 완료하세요.");
+                  }catch(Exception e){status.setText("Spotify 인증을 시작하지 못했습니다.");}
+              }
+              private void callback(Intent intent){
+                  Uri u=intent.getData();if(u==null||!"com.ourmusic.player.spotify".equals(u.getScheme())||!"callback".equals(u.getHost()))return;
+                  String expected=prefs.getString("state",""),verifier=prefs.getString("verifier",""),code=u.getQueryParameter("code"),state=u.getQueryParameter("state");
+                  long age=System.currentTimeMillis()-prefs.getLong("started",0);
+                  if(expected.isEmpty()||!expected.equals(state)||verifier.isEmpty()||age<0||age>600000){status.setText("인증 요청이 만료되었거나 일치하지 않습니다.");return;}
+                  String id=prefs.getString("client_id",""),term=prefs.getString("pending_query","");
+                  prefs.edit().remove("state").remove("verifier").remove("started").remove("pending_query").apply();
+                  if(code==null||code.isEmpty()){status.setText("Spotify 인증이 취소되었습니다.");return;}
+                  query.setText(term);status.setText("Spotify 연결 중…");
+                  worker.execute(()->{try{
+                      String body="grant_type=authorization_code&client_id="+enc(id)+"&code="+enc(code)+"&redirect_uri="+enc(REDIRECT)+"&code_verifier="+enc(verifier);
+                      JSONObject json=request("https://accounts.spotify.com/api/token",body,null);
+                      String access=json.getString("access_token");long expires=json.optLong("expires_in",3600);
+                      token=access;tokenClient=id;tokenUntil=System.currentTimeMillis()+Math.max(0,expires-30)*1000;
+                      runOnUiThread(()->{if(!isDestroyed())search();});
+                  }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())status.setText("Spotify 인증 실패 · 개발자 앱 설정과 계정 권한을 확인하세요.");});}});
+              }
+              private static String enc(String s)throws Exception{return URLEncoder.encode(s,"UTF-8");}
+              private static JSONObject request(String url,String body,String bearer)throws Exception{
+                  HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(10000);c.setRequestProperty("Accept","application/json");
+                  try{
+                      if(bearer!=null)c.setRequestProperty("Authorization","Bearer "+bearer);
+                      if(body!=null){c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/x-www-form-urlencoded");try(OutputStream out=c.getOutputStream()){out.write(body.getBytes(StandardCharsets.UTF_8));}}
+                      int n=c.getResponseCode();if(n!=200)throw new IOException("HTTP "+n);
+                      ByteArrayOutputStream bytes=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] b=new byte[8192];int k;while((k=in.read(b))!=-1){if(bytes.size()+k>2000000)throw new IOException("Response too large");bytes.write(b,0,k);}}
+                      return new JSONObject(new String(bytes.toByteArray(),StandardCharsets.UTF_8));
+                  }finally{c.disconnect();}
+              }
+              private void search(){
+                  String term=query.getText().toString().trim(),id=prefs.getString("client_id","");
+                  if(term.isEmpty()){status.setText("검색어를 입력하세요.");return;}
+                  if(id.isEmpty()){status.setText("Spotify 연결이 필요합니다.");return;}
+                  if(token.isEmpty()||!id.equals(tokenClient)||System.currentTimeMillis()>=tokenUntil){status.setText("Spotify 계정 연결 버튼을 눌러 인증하세요.");return;}
+                  final int generation=++serial;final String access=token;result.removeAllViews();status.setText("검색 중…");
+                  worker.execute(()->{try{
+                      String url=Uri.parse("https://api.spotify.com/v1/search").buildUpon().appendQueryParameter("q",term).appendQueryParameter("type","track").appendQueryParameter("limit","10").appendQueryParameter("market","KR").build().toString();
+                      JSONArray tracks=request(url,null,access).getJSONObject("tracks").getJSONArray("items");
+                      runOnUiThread(()->{if(isDestroyed()||generation!=serial)return;status.setText(tracks.length()==0?"검색 결과 없음":"Spotify 검색 결과");
+                          for(int i=0;i<tracks.length();i++){JSONObject t=tracks.optJSONObject(i);if(t==null)continue;String tid=t.optString("id");if(!tid.matches("[A-Za-z0-9]{22}"))continue;
+                              String name=t.optString("name");JSONArray artists=t.optJSONArray("artists");JSONObject first=artists==null?null:artists.optJSONObject(0);String artist=first==null?"":first.optString("name");
+                              JSONObject album=t.optJSONObject("album");String albumName=album==null?"":album.optString("name");
+                              button(result,name+"\n"+artist+" · "+albumName,()->player(tid));
+                          }
+                      });
+                  }catch(Exception e){String msg=e.getMessage();runOnUiThread(()->{if(isDestroyed()||generation!=serial)return;if("HTTP 401".equals(msg)){token="";tokenUntil=0;status.setText("인증 만료 · 계정 연결을 다시 해주세요.");}else status.setText("Spotify 검색 실패 · "+msg);});}});
+              }
+              private void player(String id){
+                  String canonical="https://open.spotify.com/track/"+id;
+                  WebView web=new WebView(this);WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setMediaPlaybackRequiresUserGesture(true);if(android.os.Build.VERSION.SDK_INT>=26)settings.setSafeBrowsingEnabled(true);
+                  web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){return req.isForMainFrame();}});
+                  LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.addView(label("Spotify 공식 플레이어 · 재생 범위는 서비스 조건에 따릅니다.",14));panel.addView(web,new LinearLayout.LayoutParams(-1,dp(350)));
+                  AlertDialog d=new AlertDialog.Builder(this).setView(panel).setNegativeButton("닫기",null).setNeutralButton("Spotify에서 열기",(x,y)->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(canonical)))).create();
+                  d.setOnDismissListener(x->{web.stopLoading();panel.removeView(web);web.destroy();});d.show();
+                  web.loadDataWithBaseURL("https://appassets.androidplatform.net/","<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><iframe title='Spotify' src='https://open.spotify.com/embed/track/"+id+"' width='100%' height='340' style='border:0' allow='encrypted-media;autoplay;fullscreen'></iframe>","text/html","UTF-8",null);
+              }
+          }
+          ''',encoding="utf-8")
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -2085,16 +2245,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.9.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.9.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.9.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.9.9-APK
-          path: output/OUR-MUSIC-V1.9.9.apk
+          name: OUR-MUSIC-V2.0-APK
+          path: output/OUR-MUSIC-V2.0.apk
           if-no-files-found: error
