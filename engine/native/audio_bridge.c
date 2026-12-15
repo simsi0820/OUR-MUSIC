@@ -9,6 +9,8 @@
 #include <libavcodec/avcodec.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/error.h>
+#include <libavutil/mem.h>
+#include <libavutil/avutil.h>
 #include <libswresample/swresample.h>
 
 #define OUTPUT_LIMIT (1024LL*1024*1024)
