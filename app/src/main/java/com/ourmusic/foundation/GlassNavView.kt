@@ -36,6 +36,19 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         } finally { c.restoreToCount(save) }
     }
     private val shellPath=Path()
+    // Separate node so the shell and moving lens never overwrite each other's display list.
+    private val shellRenderer by lazy { if(android.os.Build.VERSION.SDK_INT>=33) runCatching { LiveGlassRenderer() }.getOrNull() else null }
+    private fun drawFrostedShell(c:Canvas,rim:RectF) {
+        val host=backdropHost ?: return
+        if(!c.isHardwareAccelerated||host.width<=0||host.height<=0)return
+        host.getLocationInWindow(hostLocation);getLocationInWindow(navLocation)
+        val x=(hostLocation[0]-navLocation[0]).toFloat()
+        val y=(hostLocation[1]-navLocation[1]).toFloat()
+        val done=if(android.os.Build.VERSION.SDK_INT>=33) runCatching {
+            shellRenderer?.draw(c,host,x,y,width,height,shellPath,rim,0f,dp(1f),refract=false) ?: false
+        }.getOrDefault(false) else false
+        if(!done)drawBackdrop(c,shellPath,1f)
+    }
     private fun drawRefraction(c:Canvas,lift:Float) {
         val host=backdropHost ?: return
         if(!c.isHardwareAccelerated||host.width<=0||host.height<=0)return
@@ -160,9 +173,9 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         val h=height.toFloat()
         val rim=RectF(dp(1f),dp(2f),width-dp(1f),h-dp(2f))
         shellPath.reset();shellPath.addRoundRect(rim,rim.height()/2f,rim.height()/2f,Path.Direction.CW)
-        drawBackdrop(c,shellPath,1f)
+        drawFrostedShell(c,rim)
         pen.style=Paint.Style.FILL
-        pen.shader=LinearGradient(0f,rim.top,width.toFloat(),rim.bottom,intArrayOf(0x883d3d40.toInt(),0x601c1c20,0x8838383c.toInt()),null,Shader.TileMode.CLAMP)
+        pen.shader=LinearGradient(0f,rim.top,width.toFloat(),rim.bottom,intArrayOf(0x80606a79.toInt(),0x602d3542,0x80454f60.toInt()),null,Shader.TileMode.CLAMP)
         c.drawRoundRect(rim,rim.height()/2f,rim.height()/2f,pen)
         pen.shader=null;pen.style=Paint.Style.STROKE;pen.strokeWidth=dp(1f);pen.color=0xa0ffffff.toInt()
         c.drawRoundRect(rim,rim.height()/2f,rim.height()/2f,pen)
@@ -176,7 +189,7 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         pen.style=Paint.Style.FILL;pen.shader=null;pen.color=0x26000000
         c.save();c.translate(0f,dp(3f));c.drawPath(gel,pen);c.restore()
         drawRefraction(c,lift)
-        pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(0x38ffffff,0x0cffffff,0x08ffffff,0x30ffffff),floatArrayOf(0f,.29f,.69f,1f),Shader.TileMode.CLAMP)
+        pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(0x48ffffff,0x22ffffff,0x1cffffff,0x40ffffff),floatArrayOf(0f,.29f,.69f,1f),Shader.TileMode.CLAMP)
         c.drawPath(gel,pen)
         val saved=c.save();c.clipPath(gel)
         pen.shader=RadialGradient(l+round*.6f,top+dp(1f),max(dp(20f),bounds.width()*.64f),intArrayOf(0x65ffffff,0x1bffffff,0x00ffffff),floatArrayOf(0f,.25f,1f),Shader.TileMode.CLAMP)

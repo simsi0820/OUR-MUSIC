@@ -77,7 +77,7 @@ class GlassMiniPlayer(context:Context):LinearLayout(context){
             if(!done){val save=c.save();try{c.clipPath(shape);c.translate(x,y);host.draw(c)}finally{c.restoreToCount(save)}}
         }
         paint.style=Paint.Style.FILL
-        paint.shader=LinearGradient(0f,rect.top,0f,rect.bottom,intArrayOf(0x903b3b41.toInt(),0x70202024,0x90292930.toInt()),floatArrayOf(0f,.45f,1f),Shader.TileMode.CLAMP)
+        paint.shader=LinearGradient(0f,rect.top,0f,rect.bottom,intArrayOf(0x80606a79.toInt(),0x602d3542,0x80454f60.toInt()),floatArrayOf(0f,.45f,1f),Shader.TileMode.CLAMP)
         c.drawPath(shape,paint)
         paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(.85f).coerceAtLeast(1f)
         paint.shader=LinearGradient(0f,rect.top,width.toFloat(),rect.bottom,intArrayOf(0xe0ffffff.toInt(),0x65ffffff,0xb0ffffff.toInt()),null,Shader.TileMode.CLAMP)

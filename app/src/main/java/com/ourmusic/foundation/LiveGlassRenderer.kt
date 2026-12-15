@@ -6,6 +6,7 @@ import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.view.View
 import androidx.annotation.RequiresApi
 import kotlin.math.ceil
@@ -45,7 +46,7 @@ internal class LiveGlassRenderer {
     """.trimIndent())
 
     fun draw(c:Canvas,host:View,hostX:Float,hostY:Float,width:Int,height:Int,
-             mask:Path,lens:RectF,lift:Float,density:Float):Boolean {
+             mask:Path,lens:RectF,lift:Float,density:Float,refract:Boolean=true):Boolean {
         if(!c.isHardwareAccelerated||width<=0||height<=0)return false
         val padding=ceil(28f*density).toInt()
         val w=width+padding*2
@@ -64,7 +65,12 @@ internal class LiveGlassRenderer {
         shader.setFloatUniform("density",density)
         shader.setFloatUniform("lift",lift.coerceIn(0f,1.25f))
         shader.setFloatUniform("extent",w.toFloat(),h.toFloat())
-        node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader,"content"))
+        // Frost the sampled background before refraction; foreground controls remain sharp.
+        val blurRadius=(if(refract) 7f else 10f)*density
+        val blur=RenderEffect.createBlurEffect(blurRadius,blurRadius,Shader.TileMode.CLAMP)
+        node.setRenderEffect(if(refract) RenderEffect.createChainEffect(
+            RenderEffect.createRuntimeShaderEffect(shader,"content"),blur
+        ) else blur)
         val save=c.save()
         try {
             c.clipPath(mask)
