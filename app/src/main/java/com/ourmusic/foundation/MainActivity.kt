@@ -124,6 +124,10 @@ class MainActivity : ComponentActivity() {
         }catch(e:Exception){note="내보내기 실패: "+(e.message ?: "파일 오류")}
     }
     private fun openOfficial(url:String) {
+        if(YouTubeBrowserUrls.isOfficial(url)){
+            if(!YouTubeBrowser.open(this,url))note="사용 가능한 YouTube Music 브라우저를 열 수 없습니다."
+            return
+        }
         try { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }
         catch(_:Exception){note="공식 앱 또는 브라우저를 열 수 없습니다."}
     }
@@ -250,7 +254,8 @@ class MainActivity : ComponentActivity() {
             catalog=emptyList();catalogMessage=""
             if(tab!=1 || source!=1)return@LaunchedEffect
             if(!registry.module(provider).capabilities.catalogSearch){catalogMessage="공식 앱에서 음악 탐색 및 재생을 이용할 수 있습니다.";return@LaunchedEffect}
-            if(submittedQuery.isBlank()){catalogMessage="검색어를 입력하세요.";return@LaunchedEffect}
+            if(provider==SourceProvider.YOUTUBE && providers.youtubeKey.isBlank())return@LaunchedEffect
+            if(submittedQuery.isBlank())return@LaunchedEffect
             catalogBusy=true
             try {
                 catalog=registry.search(provider,submittedQuery,catalogKind)
@@ -377,11 +382,14 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 if(homeFilter!=1)item { Row(verticalAlignment=Alignment.CenterVertically){Text("새로운 음악",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);TextButton(onClick={tab=1;source=1}){Text("더 보기")}} }
-                                if(homeFilter!=1)item { EmptyCard("온라인 음악",provider.label+" · 설정에서 공급자를 변경할 수 있습니다.","온라인 검색",{tab=1;source=1;submit()}) }
+                                if(homeFilter!=1)item { EmptyCard("온라인 음악",provider.label+" · 설정에서 공급자를 변경할 수 있습니다.","온라인 검색",{tab=1;source=1}) }
                             }
                             if(tab==1){
-                                item {SearchField(query=query,onQueryChange={query=it},onSubmit=submit)}
-                                item {Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=source==0,onClick={source=0},label={Text("기기 음악")});FilterChip(selected=source==1,onClick={source=1;submit()},label={Text("온라인")})}}
+                                item {SearchField(query=query,onQueryChange={query=it},onSubmit={
+                                    if(source==1 && provider==SourceProvider.YOUTUBE)openOfficial(YouTubeBrowserUrls.search(query))
+                                    else submit()
+                                })}
+                                item {Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=source==0,onClick={source=0},label={Text("기기 음악")});FilterChip(selected=source==1,onClick={source=1},label={Text("온라인")})}}
                                 if(source==0){
                                     if(filtered.isEmpty())item {EmptyCard(if(query.isBlank())"보관함이 비어 있어요" else "일치하는 기기 음악 없음","기기에 저장된 곡만 검색합니다.","음악 추가",{picker.launch(arrayOf("audio/*"))})}
                                     else items(filtered,key={it.videoId}){song->SongRow(song){playList(filtered,filtered.indexOf(song))}}
@@ -389,7 +397,7 @@ class MainActivity : ComponentActivity() {
                                     item {
                                         LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                             items(providers.config.displayOrder()){p->
-                                                FilterChip(selected=provider==p,onClick={providers.save(providers.config.copy(provider=p));submit()},label={Text(p.label)})
+                                                FilterChip(selected=provider==p,onClick={providers.save(providers.config.copy(provider=p));submittedQuery="";catalog=emptyList()},label={Text(p.label)})
                                             }
                                         }
                                     }
@@ -403,14 +411,25 @@ class MainActivity : ComponentActivity() {
                                         item{EmptyCard("공식 앱에서 재생",if(provider==SourceProvider.TIDAL)tidalAccount.status+" · 내장 재생 권한은 별도입니다." else provider.label+"의 계정 연결 및 내장 재생 권한은 현재 제공되지 않습니다.","공식 앱 열기",{openOfficial(registry.module(provider).openHome())})}
                                     }else {
                                         item {
-                                            Text("YouTube Data API · 공개 검색",style=MaterialTheme.typography.bodySmall,color=Color(0xffadb3bc))
+                                            Surface(shape=RoundedCornerShape(18.dp),color=Color(0xff191c21)){
+                                                Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                                    Text("YouTube Music 웹 플레이어",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                                                    Text("공식 브라우저에서 계정, 추천, 검색과 재생을 이용합니다.",style=MaterialTheme.typography.bodySmall,color=Color(0xffadb3bc))
+                                                    Button(onClick={openOfficial(YouTubeBrowserUrls.search(query))},modifier=Modifier.fillMaxWidth()){Text(if(query.isBlank())"YouTube Music 열기" else "웹에서 검색")}
+                                                    TextButton(onClick={openOfficial(YouTubeBrowserUrls.HOME)}){Text("YouTube Music 홈")}
+                                                }
+                                            }
+                                        }
+                                        if(providers.youtubeKey.isNotBlank()){
+                                        item {
+                                            Text("선택 기능 · 공개 API 검색",style=MaterialTheme.typography.bodySmall,color=Color(0xffadb3bc))
+                                            OutlinedButton(enabled=query.isNotBlank()&&!catalogBusy,onClick=submit){Text("공개 API 검색")}
                                             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                                 CatalogKind.entries.forEach { k ->
                                                     FilterChip(selected=catalogKind==k,onClick={catalogKind=k},label={Text(k.title)})
                                                 }
                                             }
                                         }
-                                        item{TextButton(onClick={openOfficial(registry.module(provider).openHome())}){Text("YouTube Music 공식 앱 열기")}}
                                         if(catalogBusy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
                                         if(catalogMessage.isNotBlank())item{Text(catalogMessage,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                                         items(catalog.distinctBy{it.kind.name+it.id},key={it.kind.name+it.id}){ entry ->
@@ -422,9 +441,10 @@ class MainActivity : ComponentActivity() {
                                                         Text(entry.title,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Medium)
                                                         Text("YouTube · "+entry.kind.title+if(entry.subtitle.isBlank())"" else " · "+entry.subtitle,style=MaterialTheme.typography.bodySmall,color=Color(0xffadb3bc))
                                                     }
-                                                    Text("열기")
+                                                    Text("웹에서 열기")
                                                 }
                                             }
+                                        }
                                         }
                                     }
                                 }
@@ -448,7 +468,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                                item{EmptyCard("온라인 탐색",provider.label+" 검색을 이용하려면 공급자를 설정하세요.","온라인 검색",{tab=1;source=1;submit()})}
+                                item{EmptyCard("온라인 탐색",provider.label+" 검색을 이용하려면 공급자를 설정하세요.","온라인 검색",{tab=1;source=1})}
                             }
                             if(tab==4){
                                 item{Text("음악 라디오",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)}

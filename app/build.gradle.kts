@@ -2,13 +2,14 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
     namespace = "com.ourmusic.foundation"
     compileSdk = 35
-    defaultConfig { applicationId = "com.ourmusic.foundation"; minSdk = 26; targetSdk = 35; versionCode = 13; versionName = "3.4"; manifestPlaceholders["appAuthRedirectScheme"] = "com.ourmusic.foundation.tidal" }
+    defaultConfig { applicationId = "com.ourmusic.foundation"; minSdk = 26; targetSdk = 35; versionCode = 14; versionName = "3.5"; manifestPlaceholders["appAuthRedirectScheme"] = "com.ourmusic.foundation.tidal" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
 kotlin { jvmToolchain(17) }
 dependencies {
     implementation("net.openid:appauth:0.11.1")
+    implementation("androidx.browser:browser:1.8.0")
     testImplementation("junit:junit:4.13.2")
     implementation(project(":shared"))
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

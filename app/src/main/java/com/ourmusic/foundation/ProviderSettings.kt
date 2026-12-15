@@ -52,7 +52,7 @@ fun ProviderSettings(
                                 RadioButton(selected=selected==p,onClick={selected=p})
                                 Column(Modifier.weight(1f)){
                                     Text(p.label)
-                                    Text(if(p==SourceProvider.TIDAL)tidalAccount.status else if(registry.module(p).capabilities.catalogSearch)(store.status[p] ?: "공식 검색 API · 미연결") else "공식 앱/웹 열기",style=MaterialTheme.typography.bodySmall)
+                                    Text(if(p==SourceProvider.TIDAL)tidalAccount.status else if(p==SourceProvider.YOUTUBE)"공식 브라우저 · 웹 플레이어" else "공식 앱/웹 열기",style=MaterialTheme.typography.bodySmall)
                                 }
                                 TextButton(onClick={onExternal(registry.module(p).openHome())}){Text("열기")}
                             }
@@ -73,9 +73,9 @@ fun ProviderSettings(
                 Switch(checked=qualityFirst,onCheckedChange={qualityFirst=it})
             }
             Text("서비스 표시 순서입니다. 실제 스트림 품질 비교 및 자동 전환은 정식 재생 SDK 권한이 필요합니다.",style=MaterialTheme.typography.bodySmall)
-            OutlinedTextField(key,{key=it},label={Text("YouTube Data API 키")},singleLine=true,visualTransformation=PasswordVisualTransformation())
-            Text("공개 YouTube 음악 동영상·채널·플레이리스트 검색을 제공합니다. YouTube Music 계정 추천과 내장 오디오 재생은 지원하지 않습니다.",style=MaterialTheme.typography.bodySmall)
-            TextButton(onClick=onMusic){Text("YouTube Music 공식 앱/웹 열기")}
+            OutlinedTextField(key,{key=it},label={Text("YouTube Data API 키 (선택)")},singleLine=true,visualTransformation=PasswordVisualTransformation())
+            Text("기본 검색·추천·로그인·재생은 공식 브라우저에서 처리됩니다. API 키는 앱 내부 공개 검색에만 필요하며 웹 플레이어에는 필요하지 않습니다.",style=MaterialTheme.typography.bodySmall)
+            TextButton(onClick=onMusic){Text("YouTube Music 웹 플레이어 열기")}
             HorizontalDivider()
             TidalAccountPanel(context,tidalAccount,onTidalConnect,onOfficialQobuz={onExternal(registry.module(SourceProvider.QOBUZ).openHome())})
             HorizontalDivider()
@@ -86,7 +86,7 @@ fun ProviderSettings(
             }
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 Button(onClick={save()}){Text("저장")}
-                OutlinedButton(enabled=!busy,onClick={if(save()){busy=true;scope.launch {
+                OutlinedButton(enabled=!busy&&key.isNotBlank(),onClick={if(save()){busy=true;scope.launch {
                     try {registry.check(SourceProvider.YOUTUBE);message="YouTube Data API 연결 확인 완료"}
                     catch(e:CancellationException){throw e}
                     catch(e:Exception){message=e.message ?: "연결 실패"}
