@@ -213,6 +213,14 @@ class MainActivity : ComponentActivity() {
             miniGlass.bind(now?.title ?: "재생할 음악 선택",now?.artist ?: "OUR MUSIC",playing)
 
         }
+        LaunchedEffect(now?.videoId){
+            val id=now?.videoId
+            miniGlass.setArtwork(null)
+            if(id!=null&&id.startsWith("content://")){
+                val bitmap=withContext(Dispatchers.IO){readArtwork(id)}
+                miniGlass.setArtwork(bitmap)
+            }
+        }
         LaunchedEffect(jamendoId,requested,refresh) {
             onlineSongs.clear()
             if(jamendoId.isBlank()){catalogStatus="온라인 음악을 연결하려면 Jamendo Client ID가 필요합니다.";loading=false;return@LaunchedEffect}
