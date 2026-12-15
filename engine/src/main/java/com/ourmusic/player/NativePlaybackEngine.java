@@ -9,6 +9,9 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
+import androidx.media3.common.audio.AudioProcessor;
 
 /** Owns native playback configuration and source admission, separate from UI. */
 @UnstableApi
@@ -17,7 +20,17 @@ final class NativePlaybackEngine {
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
             .setBufferDurationsMs(20000, 50000, 1500, 3500)
             .build();
-        ExoPlayer player = new ExoPlayer.Builder(context, new DefaultRenderersFactory(context).setEnableAudioFloatOutput(true))
+        boolean studio = StudioAudioSettings.enabled(context);
+        DefaultRenderersFactory renderers = studio ? new DefaultRenderersFactory(context) {
+            @Override protected AudioSink buildAudioSink(Context c, boolean floatOutput, boolean playbackParams) {
+                return new DefaultAudioSink.Builder(c)
+                    .setEnableFloatOutput(false)
+                    .setEnableAudioTrackPlaybackParams(playbackParams)
+                    .setAudioProcessors(new AudioProcessor[]{new StudioDspProcessor(c)})
+                    .build();
+            }
+        } : new DefaultRenderersFactory(context).setEnableAudioFloatOutput(true);
+        ExoPlayer player = new ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(StreamingNetworkEngine.create(context))
             .setLoadControl(loadControl)
             .build();
