@@ -1206,7 +1206,10 @@ jobs:
           p=base/"MainActivity.java";s=p.read_text()
           s=s.replace("OUR MUSIC · V1.8.1","OUR MUSIC · V1.8.2")
           a=s.index("private void searchMusic(){")
-          b=s.index("private void browse(){",a)
+          import re
+          m=re.search(r'\n[ \t]*}\s*(?=(?:private|public|protected)\s)',s[a:])
+          assert m is not None,"searchMusic method end not found"
+          b=a+m.end()
           s=s[:a]+r'''private void searchMusic(){
                   final String term=query.trim();if(term.isEmpty()){toast("검색어를 입력하세요");return;}
                   if(adFreeOnly){online();return;}if(apiKey().isEmpty()){configureMusic();return;}
