@@ -170,7 +170,7 @@ class MainActivity : ComponentActivity() {
                 })
             } catch (_: Exception) { note="재생 서비스 연결 실패" }
         },ContextCompat.getMainExecutor(this))
-        val frame=FrameLayout(this)
+        val frame=FrameLayout(this).apply{clipChildren=false;clipToPadding=false}
         val host=ComposeView(this)
         frame.addView(host,FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT))
         glassNav=GlassNavView(this).apply { backdropHost=host }

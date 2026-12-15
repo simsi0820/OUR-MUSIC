@@ -26,13 +26,14 @@ internal class LiveGlassRenderer {
         uniform float2 radius;
         uniform float density;
         uniform float lift;
+        uniform float clarity;
         uniform float2 extent;
 
         half4 main(float2 p) {
             float2 q=(p-center)/max(radius,float2(1.0));
             float r=length(q);
             float edge=smoothstep(0.42,1.03,r);
-            float focus=0.11+0.07*lift;
+            float focus=0.11+0.045*lift+0.12*clarity;
             float2 inward=(p-center)*(focus*(1.0-0.65*edge));
             float2 normal=q/max(r,0.001);
             float2 bend=normal*(edge*edge)*(3.7+2.5*lift)*density;
@@ -46,7 +47,7 @@ internal class LiveGlassRenderer {
     """.trimIndent())
 
     fun draw(c:Canvas,host:View,hostX:Float,hostY:Float,width:Int,height:Int,
-             mask:Path,lens:RectF,lift:Float,density:Float,refract:Boolean=true):Boolean {
+             mask:Path,lens:RectF,lift:Float,density:Float,refract:Boolean=true,clarity:Float=0f):Boolean {
         if(!c.isHardwareAccelerated||width<=0||height<=0)return false
         val padding=ceil(28f*density).toInt()
         val w=width+padding*2
@@ -64,13 +65,19 @@ internal class LiveGlassRenderer {
         shader.setFloatUniform("radius",lens.width()/2f,lens.height()/2f)
         shader.setFloatUniform("density",density)
         shader.setFloatUniform("lift",lift.coerceIn(0f,1.25f))
+        shader.setFloatUniform("clarity",clarity.coerceIn(0f,1f))
         shader.setFloatUniform("extent",w.toFloat(),h.toFloat())
-        // Frost the sampled background before refraction; foreground controls remain sharp.
-        val blurRadius=(if(refract) 7f else 10f)*density
-        val blur=RenderEffect.createBlurEffect(blurRadius,blurRadius,Shader.TileMode.CLAMP)
-        node.setRenderEffect(if(refract) RenderEffect.createChainEffect(
-            RenderEffect.createRuntimeShaderEffect(shader,"content"),blur
-        ) else blur)
+        // The outer shell remains frosted. Pressed gel samples sharp pixels with
+        // real GPU magnification/refraction; the release animation restores frost.
+        val blurRadius=(if(refract) GlassLensPhysics.blurRadiusDp(clarity) else 10f)*density
+        if(refract){
+            val lensEffect=RenderEffect.createRuntimeShaderEffect(shader,"content")
+            node.setRenderEffect(if(blurRadius>.1f)RenderEffect.createChainEffect(
+                lensEffect,RenderEffect.createBlurEffect(blurRadius,blurRadius,Shader.TileMode.CLAMP)
+            ) else lensEffect)
+        }else{
+            node.setRenderEffect(RenderEffect.createBlurEffect(blurRadius,blurRadius,Shader.TileMode.CLAMP))
+        }
         val save=c.save()
         try {
             c.clipPath(mask)

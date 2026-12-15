@@ -49,16 +49,16 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         }.getOrDefault(false) else false
         if(!done)drawBackdrop(c,shellPath,1f)
     }
-    private fun drawRefraction(c:Canvas,lift:Float) {
+    private fun drawRefraction(c:Canvas,lift:Float,clarity:Float) {
         val host=backdropHost ?: return
         if(!c.isHardwareAccelerated||host.width<=0||host.height<=0)return
         host.getLocationInWindow(hostLocation);getLocationInWindow(navLocation)
         val x=(hostLocation[0]-navLocation[0]).toFloat()
         val y=(hostLocation[1]-navLocation[1]).toFloat()
         val result=if(android.os.Build.VERSION.SDK_INT>=33) runCatching {
-            lensRenderer?.draw(c,host,x,y,width,height,gel,bounds,lift,dp(1f)) ?: false
+            lensRenderer?.draw(c,host,x,y,width,height,gel,bounds,lift,dp(1f),clarity=clarity) ?: false
         }.getOrDefault(false) else false
-        if(!result)drawBackdrop(c,gel,1.10f+.075f*lift)
+        if(!result)drawBackdrop(c,gel,GlassLensPhysics.fallbackZoom(lift,clarity))
     }
     private var selectedTab=0
     private var lens=-1f
@@ -70,6 +70,8 @@ class GlassNavView(context: Context) : LinearLayout(context) {
     private var stretch=0f
     private var tail=0f
     private var dragging=false
+    private var fingerDown=false
+    private var clarity=0f
     private var hover=0
     private var motion: ValueAnimator?=null
     private val pen=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -104,13 +106,22 @@ class GlassNavView(context: Context) : LinearLayout(context) {
     }
     private fun activate(i:Int) {
         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-        select(i)
-        onSelect(i)
+        finishGesture(i)
+    }
+    private fun finishGesture(selection:Int?=null) {
+        if(selection!=null)selectedTab=selection.coerceIn(0,4)
+        fingerDown=false
+        dragging=false
+        parent?.requestDisallowInterceptTouchEvent(false)
+        updateLabels(selectedTab)
+        settle()
+        if(selection!=null)onSelect(selectedTab)
     }
     fun select(i:Int) {
         val n=i.coerceIn(0,4)
         if(n==selectedTab && lens>=0)return
         selectedTab=n
+        fingerDown=false
         dragging=false
         updateLabels(n)
         settle()
@@ -128,7 +139,9 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         super.onSizeChanged(w,h,ow,oh)
         motion?.cancel()
         lens=center(selectedTab)
-        bulge=0f;stretch=0f;tail=0f
+        bulge=0f;stretch=0f;tail=0f;clarity=0f
+        fingerDown=false;dragging=false
+        updateLabels(selectedTab)
         magnet()
     }
     private fun magnet(){
@@ -149,9 +162,9 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         motion?.cancel()
         val end=center(selectedTab)
         if(lens<0||width==0||!ValueAnimator.areAnimatorsEnabled()){
-            lens=end;bulge=0f;stretch=0f;tail=0f;magnet();return
+            lens=end;bulge=0f;stretch=0f;tail=0f;clarity=0f;velocity=0f;magnet();return
         }
-        val start=lens;val startBulge=bulge;val startStretch=stretch;val startTail=tail
+        val start=lens;val startBulge=bulge;val startStretch=stretch;val startTail=tail;val startClarity=clarity
         val kick=min(1.25f,.5f+abs(end-start)/max(1f,cell())*.26f+abs(velocity)*.04f)
         motion=ValueAnimator.ofFloat(0f,1f).apply {
             duration=340
@@ -161,7 +174,8 @@ class GlassNavView(context: Context) : LinearLayout(context) {
                 val d=exp(-6.6f*t);val wave=sin(10.5f*t);val cosine=cos(10.5f*t)
                 lens=(end+(start-end)*d*(cosine+.35f*wave)).coerceIn(center(0)-dp(5f),center(4)+dp(5f))
                 bulge=max(0f,startBulge*d+kick*d*wave);stretch=startStretch*d+kick*d*wave;tail=startTail*d
-                if(t>=.999f){lens=end;bulge=0f;stretch=0f;tail=0f;velocity=0f}
+                clarity=GlassLensPhysics.releaseClarity(startClarity,t)
+                if(t>=.999f){lens=end;bulge=0f;stretch=0f;tail=0f;clarity=0f;velocity=0f}
                 magnet()
             }
             start()
@@ -182,36 +196,60 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         val lift=max(0f,bulge)
         val half=cell()*.5f-dp(4f)+dp(13f)*lift+dp(6f)*max(0f,stretch)
         var l=lens-half-dp(7f)*max(0f,tail);var r=lens+half+dp(7f)*max(0f,-tail)
-        val top=dp(5f)-dp(9f)*lift;val bottom=h-dp(5f)+dp(5f)*lift
+        val top=dp(5f)-dp(15f)*lift;val bottom=h-dp(5f)+dp(5f)*lift
         if(lift<.02f){l=max(dp(2f),l);r=min(width-dp(2f),r)}
         bounds.set(l,top,r,bottom);val round=min(bounds.width()/2,bounds.height()/2)
         gel.reset();gel.addRoundRect(bounds,round,round,Path.Direction.CW)
         pen.style=Paint.Style.FILL;pen.shader=null;pen.color=0x26000000
         c.save();c.translate(0f,dp(3f));c.drawPath(gel,pen);c.restore()
-        drawRefraction(c,lift)
-        pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(0x48ffffff,0x22ffffff,0x1cffffff,0x40ffffff),floatArrayOf(0f,.29f,.69f,1f),Shader.TileMode.CLAMP)
+        drawRefraction(c,lift,clarity)
+        // Fade the white veil and glare as the pressed lens becomes optically clear.
+        fun white(rest:Int,pressed:Int)=((GlassLensPhysics.blend(rest.toFloat(),pressed.toFloat(),clarity).roundToInt().coerceIn(0,255)) shl 24) or 0x00ffffff
+        pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(white(72,19),white(34,5),white(28,3),white(64,15)),floatArrayOf(0f,.29f,.69f,1f),Shader.TileMode.CLAMP)
         c.drawPath(gel,pen)
         val saved=c.save();c.clipPath(gel)
-        pen.shader=RadialGradient(l+round*.6f,top+dp(1f),max(dp(20f),bounds.width()*.64f),intArrayOf(0x65ffffff,0x1bffffff,0x00ffffff),floatArrayOf(0f,.25f,1f),Shader.TileMode.CLAMP)
+        pen.shader=RadialGradient(l+round*.6f,top+dp(1f),max(dp(20f),bounds.width()*.64f),intArrayOf(white(101,46),white(27,6),0x00ffffff),floatArrayOf(0f,.25f,1f),Shader.TileMode.CLAMP)
         c.drawRect(bounds,pen);c.restoreToCount(saved)
         pen.style=Paint.Style.STROKE;pen.strokeWidth=max(1f,dp(1f))
         pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(0x85ffffff.toInt(),0x28ffffff,0x10ffffff,0x65ffffff),floatArrayOf(0f,.25f,.68f,1f),Shader.TileMode.CLAMP)
         c.drawPath(gel,pen);pen.shader=null;pen.style=Paint.Style.FILL
         if(isShown&&windowVisibility==View.VISIBLE){
-            if(dragging||motion?.isRunning==true)postInvalidateOnAnimation()
+            if(fingerDown||dragging||motion?.isRunning==true)postInvalidateOnAnimation()
             else postInvalidateDelayed(33)
         }
     }
     private fun begin(e:MotionEvent){
-        downX=e.x;lastX=e.x;lastAt=e.eventTime;velocity=0f;hover=selectedTab;dragging=false
+        motion?.cancel()
+        downX=e.x;lastX=e.x;lastAt=e.eventTime;velocity=0f
+        hover=index(e.x);dragging=false;fingerDown=true;clarity=1f
+        val enabled=ValueAnimator.areAnimatorsEnabled()
+        bulge=if(enabled).95f else 0f
+        stretch=if(enabled).32f else 0f
+        tail=0f
+        lens=e.x.coerceIn(center(0),center(4))
+        updateLabels(hover)
+        magnet()
+    }
+    // Observe the entire touch lifecycle, including taps consumed by child TextViews.
+    override fun dispatchTouchEvent(e:MotionEvent):Boolean {
+        if(e.actionMasked==MotionEvent.ACTION_DOWN)begin(e)
+        val handled=super.dispatchTouchEvent(e)
+        if(fingerDown&&(e.actionMasked==MotionEvent.ACTION_UP||e.actionMasked==MotionEvent.ACTION_CANCEL||!handled&&e.actionMasked==MotionEvent.ACTION_DOWN)){
+            finishGesture()
+        }
+        return handled
     }
     override fun onInterceptTouchEvent(e:MotionEvent):Boolean{
-        if(e.actionMasked==MotionEvent.ACTION_DOWN)begin(e)
-        if(e.actionMasked==MotionEvent.ACTION_MOVE&&abs(e.x-downX)>dp(2f)){parent.requestDisallowInterceptTouchEvent(true);moveLens(e);return true}
+        if(e.actionMasked==MotionEvent.ACTION_MOVE&&abs(e.x-downX)>dp(2f)){
+            parent?.requestDisallowInterceptTouchEvent(true)
+            moveLens(e)
+            return true
+        }
         return false
     }
     private fun moveLens(e:MotionEvent){
-        dragging=true;motion?.cancel();parent.requestDisallowInterceptTouchEvent(true)
+        dragging=true;fingerDown=true;clarity=1f;motion?.cancel()
+        parent?.requestDisallowInterceptTouchEvent(true)
         val delta=e.x-lastX;val elapsed=max(8L,e.eventTime-lastAt)
         velocity=.55f*velocity+.45f*(delta/max(1f,dp(1f))*16f/elapsed)
         val enabled=ValueAnimator.areAnimatorsEnabled()
@@ -220,20 +258,20 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         tail=if(enabled)(velocity*.08f).coerceIn(-1.2f,1.2f) else 0f
         lastX=e.x;lastAt=e.eventTime;lens=e.x.coerceIn(center(0),center(4))
         val n=index(e.x)
-        if(n!=hover){hover=n;updateLabels(n);performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)}
+        if(n!=hover){hover=n;updateLabels(n);GlassSwipeHaptics.tick(this)}
         magnet()
     }
     override fun onTouchEvent(e:MotionEvent):Boolean{
         when(e.actionMasked){
-            MotionEvent.ACTION_DOWN->{begin(e);return true}
+            MotionEvent.ACTION_DOWN->return true
             MotionEvent.ACTION_MOVE->{moveLens(e);return true}
-            MotionEvent.ACTION_UP->{selectedTab=index(e.x);dragging=false;parent.requestDisallowInterceptTouchEvent(false);updateLabels(selectedTab);settle();onSelect(selectedTab);performClick();return true}
-            MotionEvent.ACTION_CANCEL->{dragging=false;parent.requestDisallowInterceptTouchEvent(false);updateLabels(selectedTab);settle();return true}
+            MotionEvent.ACTION_UP->{finishGesture(index(e.x));performClick();return true}
+            MotionEvent.ACTION_CANCEL->{finishGesture();return true}
         }
         return true
     }
     override fun performClick():Boolean{super.performClick();return true}
-    override fun onDetachedFromWindow(){motion?.cancel();super.onDetachedFromWindow()}
+    override fun onDetachedFromWindow(){motion?.cancel();fingerDown=false;dragging=false;clarity=0f;super.onDetachedFromWindow()}
 }
 
 /** Small monochrome vector glyphs, drawn at device density. */
