@@ -11,19 +11,18 @@ import com.wireguard.android.backend.GoBackend;
 import com.wireguard.android.backend.Tunnel;
 import com.wireguard.config.Config;
 import com.wireguard.config.Peer;
-import com.wireguard.config.InetNetwork;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 
-/** Opt-in private music-server tunnel. No default internet route, DNS override or credentials on disk. */
+/** User-authorized, app-scoped WireGuard network privacy. No credentials persisted on disk. */
 public final class PrivateNetworkActivity extends Activity {
     private static final ExecutorService WORK=Executors.newSingleThreadExecutor();
     private static GoBackend backend;
     private static volatile Config pending;
     private static final Tunnel TUNNEL=new Tunnel(){
-        @Override public String getName(){return "OurMusicPrivate";}
+        @Override public String getName(){return "OurMusicVPN";}
         @Override public void onStateChange(State state){}
     };
     private TextView status;
@@ -33,18 +32,17 @@ public final class PrivateNetworkActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         int pad=(int)(20*getResources().getDisplayMetrics().density);root.setPadding(pad,pad,pad,pad);
         status=new TextView(this);
-        status.setText("WireGuard · 개인 음악 서버 전용\n사설 네트워크 주소만 보호합니다. 일반 인터넷 및 외부 음원 서비스에는 적용하지 않습니다. 설정 파일은 저장하지 않습니다.");
+        status.setText("WireGuard · OUR MUSIC 네트워크 보안\n선택한 VPN 제공자를 신뢰할 수 있는지 확인하세요. 이 앱의 연결에만 적용됩니다. 설정 파일은 저장하지 않습니다.");
         root.addView(status);
         pick=button(root,"설정 파일 추가 / 교체 (.conf · ZIP)",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),81));
         connect=button(root,"연결",()->{
-            if(pending==null){show("사설 서버 설정을 먼저 가져오세요.");return;}
-            Intent permission=VpnService.prepare(this);
-            if(permission!=null)startActivityForResult(permission,82);else change(true);
+            if(pending==null){show("VPN 설정 파일을 먼저 가져오세요.");return;}
+            new android.app.AlertDialog.Builder(this).setTitle("VPN 연결 확인").setMessage("OUR MUSIC의 네트워크 연결이 선택한 VPN 서버를 통과합니다. 다른 앱에는 적용되지 않습니다. 연결 상태는 서버 접속 성공을 보장하지 않습니다.").setNegativeButton("취소",null).setPositiveButton("연결",(d,w)->{Intent permission=VpnService.prepare(this);if(permission!=null)startActivityForResult(permission,82);else change(true);}).show();
         });
         disconnect=button(root,"연결 해제 및 설정 지우기",()->change(false));
         button(root,"닫기",()->finish());
         setContentView(root);
-        WORK.execute(()->{try{show("VPN 상태: "+engine().getState(TUNNEL)+" · 개인 서버 전용");}catch(Exception|LinkageError e){show("WireGuard 초기화 실패");}});
+        WORK.execute(()->{try{show("VPN 상태: "+engine().getState(TUNNEL)+" · OUR MUSIC 전용");}catch(Exception|LinkageError e){show("WireGuard 초기화 실패");}});
     }
     private Button button(LinearLayout root,String title,Runnable r){Button b=new Button(this);b.setText(title);b.setOnClickListener(v->r.run());root.addView(b);return b;}
     private GoBackend engine(){if(backend==null)backend=new GoBackend(getApplicationContext());return backend;}
@@ -72,18 +70,17 @@ public final class PrivateNetworkActivity extends Activity {
                         if(line.equalsIgnoreCase("[Peer]")){clean.append("[Peer]\n");continue;}
                         int eq=line.indexOf('=');if(eq<1)throw new IOException();
                         String key=line.substring(0,eq).trim().toLowerCase(java.util.Locale.ROOT);
-                        if(!java.util.Arrays.asList("privatekey","address","listenport","mtu","publickey","presharedkey","allowedips","endpoint","persistentkeepalive").contains(key))throw new IOException();
+                        if(!java.util.Arrays.asList("privatekey","address","dns","listenport","mtu","publickey","presharedkey","allowedips","endpoint","persistentkeepalive").contains(key))throw new IOException();
                         clean.append(line).append('\n');
                     }
                     Config config=Config.parse(new ByteArrayInputStream(clean.toString().getBytes(StandardCharsets.UTF_8)));
                     if(config.getPeers().isEmpty())throw new IOException();
                     for(Peer peer:config.getPeers()){
                         if(peer.getAllowedIps().isEmpty())throw new IOException();
-                        for(InetNetwork net:peer.getAllowedIps())if(!privateRoute(net))throw new IOException();
                     }
-                    pending=config;show("개인 서버 설정 추가 / 교체 완료 · 연결 버튼을 누르세요.");
+                    pending=config;show("VPN 설정 확인 완료 · 연결 버튼을 누르세요.");
                 }finally{java.util.Arrays.fill(bytes,(byte)0);}
-            }catch(Exception|LinkageError e){show("가져오기 실패 · 사설 주소만 사용하는 설정 파일 1개가 필요합니다. 일반 인터넷 VPN 및 DNS 변경은 지원하지 않습니다. 기존 설정은 유지됩니다.");}
+            }catch(Exception|LinkageError e){show("가져오기 실패 · 유효한 WireGuard 설정 파일 1개가 필요합니다. 기존 설정은 유지됩니다.");}
         });
     }
     private static byte[] readLimited(InputStream in,int limit)throws IOException{
@@ -125,18 +122,13 @@ public final class PrivateNetworkActivity extends Activity {
             if(chosen!=null)java.util.Arrays.fill(chosen,(byte)0);
         }
     }
-    private static boolean privateRoute(InetNetwork net){
-        byte[] a=net.getAddress().getAddress();int mask=net.getMask();
-        if(a.length==4){int x=a[0]&255,y=a[1]&255;return (x==10&&mask>=8)||(x==172&&y>=16&&y<=31&&mask>=12)||(x==192&&y==168&&mask>=16);}
-        return a.length==16&&(a[0]&254)==252&&mask>=7;
-    }
     private void change(boolean up){
         WORK.execute(()->{
             try{
                 Config config=pending;if(up&&config==null){show("설정 파일이 필요합니다.");return;}
                 Tunnel.State state=engine().setState(TUNNEL,up?Tunnel.State.UP:Tunnel.State.DOWN,up?config:null);
                 if(!up)pending=null;
-                show("VPN 상태: "+state+" · 개인 서버 전용");
+                show("VPN 상태: "+state+" · OUR MUSIC 전용");
             }catch(Exception|LinkageError e){show("VPN 연결/해제 실패 · Android VPN 설정을 확인하세요.");}
         });
     }
