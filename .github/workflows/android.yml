@@ -1,9 +1,10 @@
-name: Build OUR MUSIC V2.0 Alpha 1 signed APK
+name: Build OUR MUSIC V2.0 Alpha 2 signed APK
 on:
   push:
     paths:
       - 'OUR-MUSIC-0.9-Lyrics.zip'
       - '.github/workflows/android.yml'
+      - 'engine/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -1916,6 +1917,36 @@ jobs:
           p.write_text(s)
           edit(base/"PlaybackService.java","AudiusCatalog.accepts(u)","MusicEngine.acceptsPublicStream(u)")
           PY
+      - name: Apply V2.0 alpha 2 native playback engine
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          root=Path("source/OUR-MUSIC")
+          base=root/"app/src/main/java/com/ourmusic/player"
+          shutil.copyfile("engine/src/main/java/com/ourmusic/player/NativePlaybackEngine.java",base/"NativePlaybackEngine.java")
+          def edit(p,old,new):
+              s=p.read_text()
+              assert s.count(old)==1,(str(p),old)
+              p.write_text(s.replace(old,new,1))
+          edit(root/"app/build.gradle","versionCode 117; versionName '2.0-alpha1'","versionCode 118; versionName '2.0-alpha2'")
+          edit(base/"MainActivity.java","OUR MUSIC · V2.0 Alpha 1","OUR MUSIC · V2.0 Alpha 2")
+          p=base/"PlaybackService.java"
+          s=p.read_text()
+          a=s.index("        ExoPlayer player = new ExoPlayer.Builder(this).build();")
+          b=s.index("        PendingIntent open =",a)
+          s=s[:a]+"        ExoPlayer player = NativePlaybackEngine.create(this);\n"+s[b:]
+          a=s.index("                    Uri u = item.requestMetadata.mediaUri;")
+          b=s.index("                return Futures.immediateFuture(resolved);",a)
+          s=s[:a]+'''                    try {
+                          resolved.add(NativePlaybackEngine.resolve(item));
+                      } catch (IllegalArgumentException e) {
+                          return Futures.immediateFailedFuture(e);
+                      }
+                  }
+          '''+s[b:]
+          p.write_text(s)
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -1936,16 +1967,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha1.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha1.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha2.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha2.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha1.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha2.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V2.0-alpha1-APK
-          path: output/OUR-MUSIC-V2.0-alpha1.apk
+          name: OUR-MUSIC-V2.0-alpha2-APK
+          path: output/OUR-MUSIC-V2.0-alpha2.apk
           if-no-files-found: error
