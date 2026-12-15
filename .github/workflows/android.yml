@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.2 signed release APK
+name: Build OUR MUSIC V1.3 signed release APK
 on:
   push:
     paths:
@@ -489,6 +489,75 @@ jobs:
           s=s.replace(old,'if(getIntent().getStringExtra("video_id")==null){web.requestFocus();holder.post(()->holder.requestRectangleOnScreen(new android.graphics.Rect(0,0,holder.getWidth(),holder.getHeight()),false));}')
           p.write_text(s)
           PY
+      - name: Apply V1.3 live glass optics
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC")
+          p=root/"app/build.gradle";s=p.read_text()
+          assert s.count("versionCode 102; versionName '1.2'")==1
+          p.write_text(s.replace("versionCode 102; versionName '1.2'","versionCode 103; versionName '1.3'"))
+          base=root/"app/src/main/java/com/ourmusic/player"
+          p=base/"GlassLens.java"
+          p.write_text('''package com.ourmusic.player;
+
+          /** Original AGSL capsule lens: edge refraction and directional highlights. */
+          final class GlassLens {
+              private GlassLens() {}
+              static final String SOURCE = """
+                  uniform shader image;
+                  uniform float2 size;
+                  uniform float radius;
+                  uniform float density;
+                  half4 main(float2 p) {
+                      float2 q = p - size * 0.5;
+                      float2 core = max(size * 0.5 - float2(radius), float2(0.0));
+                      float2 d = abs(q) - core;
+                      float2 o = max(d, float2(0.0));
+                      float sd = length(o) + min(max(d.x,d.y),0.0) - radius;
+                      float2 n = sign(q) * o / max(length(o), 0.001);
+                      float edge = 1.0 - smoothstep(0.0, 18.0 * density, -sd);
+                      float2 bend = n * (edge * edge * 13.0 * density);
+                      float2 zoom = q * (0.018 + 0.035 * edge);
+                      float2 low = float2(0.5);
+                      float2 high = size - low;
+                      float2 uv = clamp(p - bend - zoom, low, high);
+                      half4 c = image.eval(uv);
+                      float lum = dot(float3(c.rgb),float3(0.2126,0.7152,0.0722));
+                      float3 rgb = mix(float3(lum),float3(c.rgb),1.28);
+                      float spec = edge * edge * max(0.0,dot(n,normalize(float2(-0.65,-1.0))));
+                      rgb = mix(rgb,float3(0.92),0.16*spec);
+                      return half4(half3(clamp(rgb,0.0,1.0)),c.a);
+                  }
+                  """;
+          }
+          ''')
+          p=base/"MainActivity.java";s=p.read_text()
+          def rep(old,new):
+              global s
+              assert s.count(old)==1,old
+              s=s.replace(old,new,1)
+          rep("OUR MUSIC · V1.2","OUR MUSIC · V1.3")
+          rep("FrameLayout.LayoutParams content=(FrameLayout.LayoutParams)host.getLayoutParams();content.bottomMargin=dp(166);host.setLayoutParams(content);","")
+          rep("scroll.setPadding(0,0,0,dp(12))","scroll.setPadding(0,0,0,dp(144))")
+          rep("new GlassShell(30);playerPanel=makeMiniPlayer()","new GlassShell(27);playerPanel=makeMiniPlayer()")
+          rep("new FrameLayout.LayoutParams(width,dp(60),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);mp.bottomMargin=dp(86)","new FrameLayout.LayoutParams(width,dp(54),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);mp.bottomMargin=dp(74)")
+          rep("new GlassShell(34);nav=new SwipeNav()","new GlassShell(30);nav=new SwipeNav()")
+          rep("new FrameLayout.LayoutParams(width,dp(72),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);np.bottomMargin=dp(8)","new FrameLayout.LayoutParams(width,dp(62),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);np.bottomMargin=dp(7)")
+          rep("setBackground(glass(radius,false));setClipToOutline(true);setOutlineProvider","setBackgroundColor(0x00000000);setClipToOutline(true);setOutlineProvider")
+          rep("setElevation(dp(6));","setElevation(dp(8));")
+          rep("c.translate(src[0]-me[0],src[1]-me[1]);host.draw(c);","c.drawColor(0xff161618);c.translate(src[0]-me[0],src[1]-me[1]);host.draw(c);")
+          rep("tint.setBackgroundColor(0xdc242426)","tint.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x44333338,0x66202024,0x50353539}))")
+          rep("RenderEffect.createBlurEffect(dp(10),dp(10),Shader.TileMode.CLAMP)","RenderEffect.createBlurEffect(dp(7),dp(7),Shader.TileMode.CLAMP)")
+          rep("new int[]{0xbaffffff,0x28ffffff,0x12ffffff,0x8cffffff}","new int[]{0xddffffff,0x50ffffff,0x16ffffff,0xb0ffffff}")
+          rep("c.drawRoundRect(r,dp(radius),dp(radius),rim);rim.setShader(null);","c.drawRoundRect(r,dp(radius),dp(radius),rim);rim.setShader(null);RectF inner=new RectF(px*2,px*2,w-px*2,h-px*2);rim.setStrokeWidth(px*0.65f);rim.setShader(new LinearGradient(0,0,0,h,new int[]{0x55ffffff,0x03ffffff,0x28ffffff},null,Shader.TileMode.CLAMP));c.drawRoundRect(inner,dp(radius)-px,dp(radius)-px,rim);rim.setShader(null);")
+          rep("new int[]{0x70ffffff,0x24ffffff,0x40ffffff}","new int[]{0x88ffffff,0x22ffffff,0x55ffffff}")
+          rep("new int[]{0xb8ffffff,0x20ffffff,0x72ffffff}","new int[]{0xe0ffffff,0x35ffffff,0xa0ffffff}")
+          rep("new LinearLayout.LayoutParams(dp(24),dp(24))","new LinearLayout.LayoutParams(dp(22),dp(22))")
+          rep("txt(names[i],11,MUTED,true)","txt(names[i],10,MUTED,true)")
+          rep("img.setImageBitmap(b);});","img.setImageBitmap(b);refreshGlass();});")
+          p.write_text(s)
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -509,16 +578,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.2.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.2.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.3.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.3.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.2.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.3.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.2-APK
-          path: output/OUR-MUSIC-V1.2.apk
+          name: OUR-MUSIC-V1.3-APK
+          path: output/OUR-MUSIC-V1.3.apk
           if-no-files-found: error
