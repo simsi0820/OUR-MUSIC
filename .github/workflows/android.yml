@@ -30,6 +30,18 @@ jobs:
           log-accepted-android-sdk-licenses: 'false'
       - name: Install Android SDK packages
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Fix ambiguous MediaController import
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("source/OUR-MUSIC/app/src/main/java/com/ourmusic/player/MainActivity.java")
+          s = p.read_text(encoding="utf-8")
+          if "import androidx.media3.session.MediaController;" not in s:
+              s, n = re.subn(r"(package\s+com\.ourmusic\.player\s*;)", r"\1\nimport androidx.media3.session.MediaController;", s, count=1)
+              assert n == 1, "Package declaration not found"
+              p.write_text(s, encoding="utf-8")
+          PY
       - name: Compile and package APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleDebug --no-daemon --stacktrace
