@@ -62,26 +62,28 @@ class GlassNavView(context: Context) : LinearLayout(context) {
     private val pen=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bounds=RectF()
     private val gel=Path()
-    private val labels=listOf("홈","검색","보관함")
-    private val glyphs=listOf("⌂","⌕","♫")
+    private val labels=listOf("홈","둘러보기","라디오","보관함","검색")
+    private val glyphs=listOf("home","grid","radio","library","search")
     private fun dp(n:Float)=n*resources.displayMetrics.density
-    private fun cell()=(width-paddingLeft-paddingRight)/3f
+    private fun cell()=(width-paddingLeft-paddingRight)/5f
     private fun center(i:Int)=paddingLeft+cell()*(i+.5f)
-    private fun index(x:Float)=((x-paddingLeft)/max(1f,cell())).toInt().coerceIn(0,2)
+    private fun index(x:Float)=((x-paddingLeft)/max(1f,cell())).toInt().coerceIn(0,4)
     init {
         orientation=HORIZONTAL
         gravity=Gravity.CENTER
         setWillNotDraw(false)
         clipChildren=false
         clipToPadding=false
-        setPadding(dp(4f).toInt(),dp(12f).toInt(),dp(4f).toInt(),dp(12f).toInt())
+        setPadding(dp(4f).toInt(),dp(9f).toInt(),dp(4f).toInt(),dp(9f).toInt())
         labels.forEachIndexed { i,label ->
             val v=TextView(context)
-            v.text=glyphs[i]+"\n"+label
-            v.textSize=15f
+            v.text=label
+            v.textSize=10.5f
+            v.setCompoundDrawables(null,GlassIcon(context,glyphs[i],if(i==0)Color.WHITE else 0xffb9b9bd.toInt(),22f),null,null)
+            v.compoundDrawablePadding=dp(3f).toInt()
             v.gravity=Gravity.CENTER
             v.contentDescription=label
-            v.setTextColor(Color.WHITE)
+            v.setTextColor(if(i==0)Color.WHITE else 0xffb9b9bd.toInt())
             v.isFocusable=true
             v.setOnClickListener { activate(i) }
             addView(v,LayoutParams(0,LayoutParams.MATCH_PARENT,1f))
@@ -93,8 +95,8 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         onSelect(i)
     }
     fun select(i:Int) {
-        val n=i.coerceIn(0,2)
-        if(n==selectedTab && lens>=0 && !dragging)return
+        val n=i.coerceIn(0,4)
+        if(n==selectedTab && lens>=0)return
         selectedTab=n
         dragging=false
         updateLabels(n)
@@ -104,7 +106,9 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         for(j in 0 until childCount) {
             val v=getChildAt(j) as TextView
             v.isSelected=j==i
-            v.setTextColor(if(j==i)0xff81baff.toInt() else 0xffa2aab6.toInt())
+            val color=if(j==i)Color.WHITE else 0xffb9b9bd.toInt()
+            v.setTextColor(color)
+            v.setCompoundDrawables(null,GlassIcon(context,glyphs[j],color,22f),null,null)
         }
     }
     override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int) {
@@ -142,7 +146,7 @@ class GlassNavView(context: Context) : LinearLayout(context) {
             addUpdateListener { animator ->
                 val t=animator.animatedValue as Float
                 val d=exp(-6.6f*t);val wave=sin(10.5f*t);val cosine=cos(10.5f*t)
-                lens=(end+(start-end)*d*(cosine+.35f*wave)).coerceIn(center(0)-dp(5f),center(2)+dp(5f))
+                lens=(end+(start-end)*d*(cosine+.35f*wave)).coerceIn(center(0)-dp(5f),center(4)+dp(5f))
                 bulge=max(0f,startBulge*d+kick*d*wave);stretch=startStretch*d+kick*d*wave;tail=startTail*d
                 if(t>=.999f){lens=end;bulge=0f;stretch=0f;tail=0f;velocity=0f}
                 magnet()
@@ -154,31 +158,31 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         super.onDraw(c)
         if(lens<0||cell()<=0)return
         val h=height.toFloat()
-        val rim=RectF(dp(1f),dp(10f),width-dp(1f),h-dp(10f))
-        shellPath.reset();shellPath.addRoundRect(rim,dp(28f),dp(28f),Path.Direction.CW)
+        val rim=RectF(dp(1f),dp(2f),width-dp(1f),h-dp(2f))
+        shellPath.reset();shellPath.addRoundRect(rim,rim.height()/2f,rim.height()/2f,Path.Direction.CW)
         drawBackdrop(c,shellPath,1f)
         pen.style=Paint.Style.FILL
-        pen.shader=LinearGradient(0f,rim.top,width.toFloat(),rim.bottom,intArrayOf(0x841d293a.toInt(),0x8012161e.toInt(),0x84212d40.toInt()),null,Shader.TileMode.CLAMP)
-        c.drawRoundRect(rim,dp(28f),dp(28f),pen)
-        pen.shader=null;pen.style=Paint.Style.STROKE;pen.strokeWidth=dp(1f);pen.color=0x43ffffff
-        c.drawRoundRect(rim,dp(28f),dp(28f),pen)
+        pen.shader=LinearGradient(0f,rim.top,width.toFloat(),rim.bottom,intArrayOf(0x883d3d40.toInt(),0x601c1c20,0x8838383c.toInt()),null,Shader.TileMode.CLAMP)
+        c.drawRoundRect(rim,rim.height()/2f,rim.height()/2f,pen)
+        pen.shader=null;pen.style=Paint.Style.STROKE;pen.strokeWidth=dp(1f);pen.color=0xa0ffffff.toInt()
+        c.drawRoundRect(rim,rim.height()/2f,rim.height()/2f,pen)
         val lift=max(0f,bulge)
         val half=cell()*.5f-dp(4f)+dp(13f)*lift+dp(6f)*max(0f,stretch)
         var l=lens-half-dp(7f)*max(0f,tail);var r=lens+half+dp(7f)*max(0f,-tail)
-        val top=dp(15f)-dp(12f)*lift;val bottom=h-dp(15f)+dp(8f)*lift
+        val top=dp(5f)-dp(9f)*lift;val bottom=h-dp(5f)+dp(5f)*lift
         if(lift<.02f){l=max(dp(2f),l);r=min(width-dp(2f),r)}
         bounds.set(l,top,r,bottom);val round=min(bounds.width()/2,bounds.height()/2)
         gel.reset();gel.addRoundRect(bounds,round,round,Path.Direction.CW)
         pen.style=Paint.Style.FILL;pen.shader=null;pen.color=0x26000000
         c.save();c.translate(0f,dp(3f));c.drawPath(gel,pen);c.restore()
         drawRefraction(c,lift)
-        pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(0x70ffffff,0x17ffffff,0x12ffffff,0x53ffffff),floatArrayOf(0f,.29f,.69f,1f),Shader.TileMode.CLAMP)
+        pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(0x38ffffff,0x0cffffff,0x08ffffff,0x30ffffff),floatArrayOf(0f,.29f,.69f,1f),Shader.TileMode.CLAMP)
         c.drawPath(gel,pen)
         val saved=c.save();c.clipPath(gel)
         pen.shader=RadialGradient(l+round*.6f,top+dp(1f),max(dp(20f),bounds.width()*.64f),intArrayOf(0x65ffffff,0x1bffffff,0x00ffffff),floatArrayOf(0f,.25f,1f),Shader.TileMode.CLAMP)
         c.drawRect(bounds,pen);c.restoreToCount(saved)
         pen.style=Paint.Style.STROKE;pen.strokeWidth=max(1f,dp(1f))
-        pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(0xd0ffffff.toInt(),0x58ffffff,0x22ffffff,0xa0ffffff.toInt()),floatArrayOf(0f,.25f,.68f,1f),Shader.TileMode.CLAMP)
+        pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(0x85ffffff.toInt(),0x28ffffff,0x10ffffff,0x65ffffff),floatArrayOf(0f,.25f,.68f,1f),Shader.TileMode.CLAMP)
         c.drawPath(gel,pen);pen.shader=null;pen.style=Paint.Style.FILL
         if(isShown&&windowVisibility==View.VISIBLE){
             if(dragging||motion?.isRunning==true)postInvalidateOnAnimation()
@@ -201,7 +205,7 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         bulge=if(enabled)min(1.24f,.95f+abs(velocity)*.028f) else 0f
         stretch=if(enabled)min(1.2f,.36f+abs(velocity)*.065f) else 0f
         tail=if(enabled)(velocity*.08f).coerceIn(-1.2f,1.2f) else 0f
-        lastX=e.x;lastAt=e.eventTime;lens=e.x.coerceIn(center(0),center(2))
+        lastX=e.x;lastAt=e.eventTime;lens=e.x.coerceIn(center(0),center(4))
         val n=index(e.x)
         if(n!=hover){hover=n;updateLabels(n);performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)}
         magnet()
@@ -217,4 +221,32 @@ class GlassNavView(context: Context) : LinearLayout(context) {
     }
     override fun performClick():Boolean{super.performClick();return true}
     override fun onDetachedFromWindow(){motion?.cancel();super.onDetachedFromWindow()}
+}
+
+/** Small monochrome vector glyphs, drawn at device density. */
+internal class GlassIcon(context:Context,private val kind:String,private val tint:Int,size:Float=22f):android.graphics.drawable.Drawable(){
+    private val p=Paint(Paint.ANTI_ALIAS_FLAG)
+    init{val n=(size*context.resources.displayMetrics.density+.5f).toInt();setBounds(0,0,n,n)}
+    override fun draw(c:Canvas){
+        val saved=c.save();c.translate(bounds.left.toFloat(),bounds.top.toFloat());c.scale(bounds.width()/24f,bounds.height()/24f)
+        p.color=tint;p.strokeWidth=1.65f;p.strokeCap=Paint.Cap.ROUND;p.strokeJoin=Paint.Join.ROUND;p.style=Paint.Style.STROKE
+        fun line(x:Float,y:Float,a:Float,b:Float)=c.drawLine(x,y,a,b,p)
+        fun poly(vararg pts:Float){val q=Path();q.moveTo(pts[0],pts[1]);for(i in 2 until pts.size step 2)q.lineTo(pts[i],pts[i+1]);q.close();c.drawPath(q,p)}
+        when(kind){
+            "home"->{p.style=Paint.Style.FILL;poly(2f,11f,12f,2f,22f,11f,19f,11f,19f,21f,14f,21f,14f,14f,10f,14f,10f,21f,5f,21f,5f,11f)}
+            "grid"->{for(x in listOf(3f,13f))for(y in listOf(3f,13f))c.drawRoundRect(x,y,x+8f,y+8f,1.6f,1.6f,p)}
+            "radio"->{c.drawRoundRect(2.5f,7f,21.5f,21f,2.4f,2.4f,p);line(5f,7f,19f,2f);c.drawCircle(8f,14f,3f,p);line(14f,12f,18f,12f);line(14f,16f,18f,16f)}
+            "library"->{line(6f,3f,18f,3f);line(4f,6f,20f,6f);c.drawRoundRect(3f,9f,21f,21f,2f,2f,p)}
+            "search"->{c.drawCircle(10f,10f,7f,p);line(15f,15f,21f,21f)}
+            "play"->{p.style=Paint.Style.FILL;poly(6f,2f,22f,12f,6f,22f)}
+            "pause"->{p.style=Paint.Style.FILL;c.drawRoundRect(5f,3f,10f,21f,1f,1f,p);c.drawRoundRect(14f,3f,19f,21f,1f,1f,p)}
+            "previous"->{p.style=Paint.Style.FILL;c.drawRect(3f,4f,5.5f,20f,p);poly(14f,4f,6f,12f,14f,20f);poly(22f,4f,14f,12f,22f,20f)}
+            "next"->{p.style=Paint.Style.FILL;c.drawRect(18.5f,4f,21f,20f,p);poly(2f,4f,10f,12f,2f,20f);poly(10f,4f,18f,12f,10f,20f)}
+            else->{line(9f,5f,19f,3f);line(19f,3f,19f,16f);line(9f,5f,9f,19f);c.drawOval(3f,16f,9f,21f,p);c.drawOval(13f,13f,19f,18f,p)}
+        }
+        c.restoreToCount(saved)
+    }
+    override fun setAlpha(alpha:Int){p.alpha=alpha}
+    override fun setColorFilter(filter:ColorFilter?){p.colorFilter=filter}
+    @Deprecated("Deprecated in Java") override fun getOpacity()=PixelFormat.TRANSLUCENT
 }
