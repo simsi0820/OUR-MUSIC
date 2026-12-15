@@ -2396,8 +2396,25 @@ jobs:
           unzip -tq "$apk"
           "$tools/aapt" dump badging "$apk" | tee output/package-info.txt
           "$tools/apksigner" verify --verbose "$apk" | tee output/signature-info.txt
-          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' output/signature-info.txt
-          grep -q 'versionCode=.131.' output/package-info.txt
+          # The phone APK requires API 31, where v3 is the applicable scheme.
+          # apksigner reports schemes verified over the supported SDK range.
+          grep -Fq 'Verified using v3 scheme (APK Signature Scheme v3): true' output/signature-info.txt
+          grep -Fq "versionCode='131'" output/package-info.txt
+          grep -Fq "sdkVersion:'31'" output/package-info.txt
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > output/manifest-info.txt
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          python3 - "$apk" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names=z.namelist()
+              assert len(names)==len(set(names)), "Duplicate APK entries"
+              assert "AndroidManifest.xml" in names and "classes.dex" in names
+              libs=[n for n in names if n.startswith("lib/arm64-v8a/") and n.endswith(".so")]
+              assert libs, "Missing ARM64 native libraries"
+              for lib in ("libourffmpeg.so","libourquickjs.so"):
+                  assert "lib/arm64-v8a/"+lib in libs, "Missing "+lib
+              print("APK structural check passed; ARM64 native libraries:",len(libs))
+          PY
           sha256sum "$apk" | tee output/APK-SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -2406,6 +2423,7 @@ jobs:
             output/OUR-MUSIC-V2.0-alpha15.apk
             output/package-info.txt
             output/signature-info.txt
+            output/manifest-info.txt
             output/APK-SHA256.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
