@@ -1,4 +1,4 @@
-name: Build OUR MUSIC 0.11 APK
+name: Build OUR MUSIC V1.0 APK
 on:
   push:
     paths:
@@ -195,16 +195,94 @@ jobs:
           s=s.replace(old,'String selected=videoId(getIntent().getStringExtra("video_id")==null?"":getIntent().getStringExtra("video_id"));if(selected!=null){showPlayer("https://www.youtube.com/embed/"+selected+"?playsinline=1","https://www.youtube.com/watch?v="+selected,"YouTube 공식 영상 · 광고 및 지역 제한 적용");}else if(q!=null&&!q.trim().isEmpty()&&!apiKey().isEmpty())runSearch(false);')
           p.write_text(s)
           PY
+      - name: Apply V1 source routing and tablet layout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC")
+          p=root/"app/build.gradle"
+          s=p.read_text()
+          assert "versionCode 11; versionName '0.11'" in s
+          p.write_text(s.replace("versionCode 11; versionName '0.11'","versionCode 100; versionName '1.0'"))
+          p=root/"app/src/main/java/com/ourmusic/player/MainActivity.java"
+          s=p.read_text()
+          def replace(old,new):
+              global s
+              assert s.count(old)==1, old
+              s=s.replace(old,new,1)
+          replace("OUR MUSIC · 0.11 Music Discovery","OUR MUSIC · V1.0")
+          replace("int screen=getResources().getConfiguration().screenWidthDp;int width=dp(Math.max(240,Math.min(408,screen-24)));","FrameLayout.LayoutParams content=(FrameLayout.LayoutParams)host.getLayoutParams();content.bottomMargin=dp(166);host.setLayoutParams(content);int screen=getResources().getConfiguration().screenWidthDp;int width=dp(Math.max(240,Math.min(408,screen-24)));")
+          replace("scroll.setPadding(0,0,0,dp(168))","scroll.setPadding(0,0,0,dp(12))")
+          replace("0x46303034","0xdc242426")
+          replace("TextView t=txt(symbol,21,WHITE,true);t.setGravity(Gravity.CENTER);","TextView t=txt(symbol,21,WHITE,true);t.setSingleLine(true);t.setGravity(Gravity.CENTER);")
+          replace('private void openMusic(YouTubeCatalog.Item item){if(adFreeOnly)return;if(controller!=null)controller.pause();startActivity(new Intent(this,StreamingActivity.class).putExtra("video_id",item.id));}',r'''private android.content.SharedPreferences sources(){return getSharedPreferences("source_routes",MODE_PRIVATE);}
+              private String route(){return sources().getString("route","music");}
+              private void changeRoute(String mode){sources().edit().putString("route",mode).apply();renderPage(false);}
+              private Track linkedLocal(YouTubeCatalog.Item item){
+                  String uri=sources().getString("local:"+item.id,"");
+                  for(Track t:library)if(t.uri.equals(uri)&&"Local".equals(t.source))return t;
+                  return null;
+              }
+              private boolean validServiceLink(String value,String service){
+                  try{
+                      Uri u=Uri.parse(value);String h=u.getHost(),p=u.getPath();
+                      if(!"https".equals(u.getScheme())||h==null||p==null||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))return false;
+                      if("tidal".equals(service))return (h.equals("tidal.com")||h.equals("listen.tidal.com"))&&p.matches("/(?:browse/)?track/[0-9]+/?");
+                      return (h.equals("www.qobuz.com")||h.equals("play.qobuz.com")||h.equals("open.qobuz.com"))&&p.length()>1;
+                  }catch(Exception e){return false;}
+              }
+              private void officialVideo(YouTubeCatalog.Item item){
+                  if(adFreeOnly)return;
+                  if(controller!=null)controller.pause();
+                  if("music".equals(route()))open("https://music.youtube.com/watch?v="+item.id);
+                  else startActivity(new Intent(this,StreamingActivity.class).putExtra("video_id",item.id));
+              }
+              private void openMusic(YouTubeCatalog.Item item){
+                  if(adFreeOnly)return;
+                  if(sources().getBoolean("prefer_local",true)){Track t=linkedLocal(item);if(t!=null){play(Collections.singletonList(t),0);return;}}
+                  String preferred=sources().getString("preferred_service","none");
+                  if(!"none".equals(preferred)){String url=sources().getString(preferred+":"+item.id,"");if(validServiceLink(url,preferred)){if(controller!=null)controller.pause();open(url);return;}}
+                  officialVideo(item);
+              }
+              private void linkLocal(YouTubeCatalog.Item item){
+                  ArrayList<Track> eligible=new ArrayList<>();ArrayList<String> labels=new ArrayList<>();labels.add("연결 해제");
+                  for(Track t:library)if("Local".equals(t.source)){eligible.add(t);labels.add(t.title+" · "+t.artist+" · "+t.format);}
+                  if(eligible.isEmpty()){toast("보관함에 음악 파일을 먼저 추가하세요");return;}
+                  new AlertDialog.Builder(this).setTitle("같은 곡의 기기 음원 선택").setItems(labels.toArray(new String[0]),(d,i)->{if(i==0)sources().edit().remove("local:"+item.id).apply();else sources().edit().putString("local:"+item.id,eligible.get(i-1).uri).apply();toast("곡별 음원 연결 저장");}).show();
+              }
+              private void linkService(YouTubeCatalog.Item item,String service){
+                  EditText entry=new EditText(this);entry.setSingleLine(true);entry.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);entry.setText(sources().getString(service+":"+item.id,""));
+                  new AlertDialog.Builder(this).setTitle(service.equals("tidal")?"TIDAL 공식 곡 링크":"Qobuz 공식 곡 링크").setMessage("같은 곡의 공식 공유 링크를 등록하세요. 재생 권한은 해당 서비스에서 확인합니다.").setView(entry)
+                  .setPositiveButton("저장",(d,w)->{String url=entry.getText().toString().trim();if(validServiceLink(url,service)){sources().edit().putString(service+":"+item.id,url).apply();toast("음원 링크 저장");}else toast("지원되는 공식 HTTPS 곡 링크를 입력하세요");}).setNeutralButton("연결 해제",(d,w)->sources().edit().remove(service+":"+item.id).apply()).setNegativeButton("취소",null).show();
+              }
+              private void sourcePicker(YouTubeCatalog.Item item){
+                  new AlertDialog.Builder(this).setTitle(item.title).setItems(new String[]{"기본 공식 서비스에서 재생","기기 음원 연결","TIDAL 동일 곡 링크 연결","Qobuz 동일 곡 링크 연결"},(d,i)->{if(i==0)officialVideo(item);else if(i==1)linkLocal(item);else linkService(item,i==2?"tidal":"qobuz");}).show();
+              }
+              private void connectionSettings(){
+                  new AlertDialog.Builder(this).setTitle("음원과 연결").setItems(new String[]{"기본 재생 경로 · "+("music".equals(route())?"YouTube Music":"YouTube"),"고음질 음원 우선순위","YouTube 검색 API 설정","YouTube Music 공식 계정 열기","TIDAL 공식 서비스 열기","Qobuz 공식 서비스 열기"},(d,i)->{
+                      if(i==0)new AlertDialog.Builder(this).setTitle("재생 경로").setSingleChoiceItems(new String[]{"YouTube Music 공식 앱/웹","YouTube 공식 플레이어"},"music".equals(route())?0:1,(a,n)->{changeRoute(n==0?"music":"youtube");a.dismiss();}).setNegativeButton("취소",null).show();
+                      else if(i==1){String mode=sources().getString("preferred_service","none");boolean local=sources().getBoolean("prefer_local",true);new AlertDialog.Builder(this).setTitle("음원 우선순위").setItems(new String[]{"기기 음원 우선 "+(local?"켜짐":"꺼짐"),"연결한 TIDAL 우선 "+("tidal".equals(mode)?"켜짐":""),"연결한 Qobuz 우선 "+("qobuz".equals(mode)?"켜짐":""),"기본 서비스만 사용"},(a,n)->{if(n==0)sources().edit().putBoolean("prefer_local",!local).apply();else sources().edit().putString("preferred_service",n==1?"tidal":n==2?"qobuz":"none").apply();toast("음원 우선순위 저장");}).show();}
+                      else if(i==2)configureMusic();
+                      else if(i==3)open("https://music.youtube.com/");
+                      else if(i==4)open("https://tidal.com/");
+                      else open("https://www.qobuz.com/");
+                  }).setNegativeButton("닫기",null).show();
+              }''')
+          replace('card.setOnClickListener(v->{tap(v,false);openMusic(item);});','card.setOnClickListener(v->{tap(v,false);openMusic(item);});card.setOnLongClickListener(v->{sourcePicker(item);return true;});')
+          replace('section("음악 탐색");page.addView(button("곡 · 아티스트 검색",()->select(1,true)));','section("음악 탐색");page.addView(button("음원과 연결",this::connectionSettings));gap(page,8);page.addView(button("곡 · 아티스트 검색",()->select(1,true)));')
+          replace('title("설정","OUR MUSIC · V1.0");','title("설정","OUR MUSIC · V1.0");section("음원과 연결");page.addView(button("재생 경로 및 음원 우선순위",this::connectionSettings));page.addView(txt("곡을 길게 눌러 동일 곡의 기기 파일 또는 공식 서비스 링크를 연결하세요. 서비스 로그인은 공식 앱/웹에서 진행되며 OUR MUSIC 계정 연동은 아직 지원하지 않습니다.",13,MUTED,false));gap(page,10);')
+          p.write_text(s)
+          PY
       - name: Compile and package APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleDebug --no-daemon --stacktrace
       - name: Verify APK signature
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify source/OUR-MUSIC/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs source/OUR-MUSIC/app/build/outputs/apk/debug/app-debug.apk
           mkdir -p output
-          cp source/OUR-MUSIC/app/build/outputs/apk/debug/app-debug.apk output/OUR-MUSIC-0.11.apk
+          cp source/OUR-MUSIC/app/build/outputs/apk/debug/app-debug.apk output/OUR-MUSIC-V1.0.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-0.11-APK
-          path: output/OUR-MUSIC-0.11.apk
+          name: OUR-MUSIC-V1.0-APK
+          path: output/OUR-MUSIC-V1.0.apk
           if-no-files-found: error
