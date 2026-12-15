@@ -2,14 +2,14 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
     namespace = "com.ourmusic.foundation"
     compileSdk = 35
-    defaultConfig { applicationId = "com.ourmusic.foundation"; minSdk = 26; targetSdk = 35; versionCode = 8; versionName = "2.9" }
+    defaultConfig { applicationId = "com.ourmusic.foundation"; minSdk = 26; targetSdk = 35; versionCode = 9; versionName = "3.0" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
 kotlin { jvmToolchain(17) }
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(project(":shared"))
-    implementation("com.wireguard.android:tunnel:1.0.20260102")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")

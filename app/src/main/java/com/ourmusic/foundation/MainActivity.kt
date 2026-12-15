@@ -85,19 +85,39 @@ class MainActivity : ComponentActivity() {
     private var expanded by mutableStateOf(false)
     private var queueOpen by mutableStateOf(false)
     private val songs = mutableStateListOf<Song>()
-    private lateinit var network: NetworkProfiles
+    private lateinit var providers: ProviderStore
+    private lateinit var registry: ProviderRegistry
     private val networkPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
-        if(uri!=null)network.importFile(uri)
+        if(uri!=null)try {
+            val c=contentResolver.openInputStream(uri)?.use { ProviderConfigCodec.decode(it) } ?: error("파일을 열 수 없습니다.")
+            providers.save(c);note="공급자 설정 가져오기 완료"
+        } catch(e:Exception){note="가져오기 실패: "+(e.message ?: "설정 형식 오류")}
     }
-    private val vpnPermission=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){ result ->
-        if(result.resultCode==RESULT_OK)network.connect() else network.permissionDenied()
-    }
-    private fun connectNetwork(){
+    private val confExport=registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){ uri -> exportConfig(uri,false) }
+    private val zipExport=registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")){ uri -> exportConfig(uri,true) }
+    private fun exportConfig(uri:Uri?,zipped:Boolean) {
+        if(uri==null)return
         try {
-            val request=android.net.VpnService.prepare(this)
-            if(request!=null)vpnPermission.launch(request) else network.connect()
-        }catch(_:Exception){network.permissionDenied()}
+            val out=contentResolver.openOutputStream(uri) ?: error("파일을 열 수 없습니다.")
+            out.use { ProviderConfigCodec.encode(providers.config,it,zipped) }
+            note="공급자 설정 저장 완료"
+        }catch(e:Exception){note="내보내기 실패: "+(e.message ?: "파일 오류")}
     }
+    private fun openOfficial(url:String) {
+        try { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }
+        catch(_:Exception){note="공식 앱 또는 브라우저를 열 수 없습니다."}
+    }
+    private fun openCatalog(item:CatalogItem){
+        if(item.provider!=SourceProvider.YOUTUBE)return
+        val url=when(item.kind){
+            CatalogKind.TRACK->"https://www.youtube.com/watch?v="+item.id
+            CatalogKind.ARTIST->"https://www.youtube.com/channel/"+item.id
+            CatalogKind.PLAYLIST->"https://www.youtube.com/playlist?list="+item.id
+            else->return
+        }
+        openOfficial(url)
+    }
+    private fun catalogSong(item:CatalogItem)=Song("jellyfin:"+item.id,item.title,item.subtitle,item.album)
     private fun resolvedSong(item:MediaItem?):Song? {
         if(item==null)return null
         return songs.firstOrNull { it.videoId==item.mediaId } ?: Song(item.mediaId,item.mediaMetadata.title?.toString()?:"음악",item.mediaMetadata.artist?.toString()?:"",item.mediaMetadata.albumTitle?.toString())
@@ -117,8 +137,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadSongs()
-        getSharedPreferences("catalog",MODE_PRIVATE).edit().clear().apply()
-        network=NetworkProfiles.get(applicationContext)
+        providers=ProviderStore(applicationContext)
+        registry=ProviderRegistry(providers)
         favorites.addAll(getSharedPreferences("library", MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet())
         connection = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         connection.addListener({
@@ -206,6 +226,27 @@ class MainActivity : ComponentActivity() {
         var homeFilter by remember { mutableIntStateOf(0) }
         var source by remember { mutableIntStateOf(0) }
         var settings by remember { mutableStateOf(false) }
+        var catalogKind by remember { mutableStateOf(CatalogKind.TRACK) }
+        var submittedQuery by remember { mutableStateOf("") }
+        var searchCount by remember { mutableIntStateOf(0) }
+        var group by remember(providers.config.provider) { mutableStateOf<CatalogItem?>(null) }
+        var catalog by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
+        var catalogMessage by remember { mutableStateOf("") }
+        var catalogBusy by remember { mutableStateOf(false) }
+        val provider=providers.config.provider
+        LaunchedEffect(tab,source,provider,providers.config,providers.youtubeKey,providers.jellyfinToken,catalogKind,searchCount,group) {
+            catalog=emptyList();catalogMessage=""
+            if(tab!=1 || source!=1)return@LaunchedEffect
+            if(provider==SourceProvider.YOUTUBE && submittedQuery.isBlank()){catalogMessage="검색어를 입력하세요.";return@LaunchedEffect}
+            if(provider==SourceProvider.YOUTUBE && catalogKind==CatalogKind.ALBUM){catalogKind=CatalogKind.TRACK;return@LaunchedEffect}
+            catalogBusy=true
+            try {
+                catalog=if(group!=null)registry.children(group!!) else registry.search(provider,submittedQuery,catalogKind)
+                if(catalog.isEmpty())catalogMessage="검색 결과가 없습니다."
+            } catch(e:CancellationException){throw e}
+            catch(e:Exception){catalogMessage=e.message ?: "음원 연결 실패"}
+            finally{catalogBusy=false}
+        }
         val full=expanded && now!=null
         SideEffect {
             glassNav.visibility=if(full) View.GONE else View.VISIBLE
@@ -233,7 +274,7 @@ class MainActivity : ComponentActivity() {
         val library=local.filter { (artistFilter==null || it.artist==artistFilter) && (!favoriteOnly || favorites.contains(it.videoId)) }
         val active=now
         val openSettings: () -> Unit = {settings=true}
-        val submit: () -> Unit = {query=query.trim()}
+        val submit: () -> Unit = {query=query.trim();submittedQuery=query;group=null;searchCount++}
         val titles=listOf("홈","검색","보관함","둘러보기","라디오")
         Scaffold { inset ->
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xff10243f),Color(0xff101216),Color(0xff08090b))))) {
@@ -324,7 +365,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 if(homeFilter!=1)item { Row(verticalAlignment=Alignment.CenterVertically){Text("새로운 음악",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);TextButton(onClick={tab=1;source=1}){Text("더 보기")}} }
-                                if(homeFilter!=1)item { EmptyCard("온라인 음악","현재 연결된 음원 제공자가 없습니다.","네트워크 설정",openSettings) }
+                                if(homeFilter!=1)item { EmptyCard("온라인 음악",provider.label+" · 설정에서 공급자를 변경할 수 있습니다.","온라인 검색",{tab=1;source=1;submit()}) }
                             }
                             if(tab==1){
                                 item {SearchField(query=query,onQueryChange={query=it},onSubmit=submit)}
@@ -333,7 +374,37 @@ class MainActivity : ComponentActivity() {
                                     if(filtered.isEmpty())item {EmptyCard(if(query.isBlank())"보관함이 비어 있어요" else "일치하는 기기 음악 없음","기기에 저장된 곡만 검색합니다.","음악 추가",{picker.launch(arrayOf("audio/*"))})}
                                     else items(filtered,key={it.videoId}){song->SongRow(song){playList(filtered,filtered.indexOf(song))}}
                                 } else {
-                                    item{EmptyCard("온라인 음원 제공자 없음","새로운 정식 음원 서비스가 연결되기 전까지 기기 음악만 검색할 수 있습니다.","네트워크 설정",openSettings)}
+                                    item {
+                                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                            Text(provider.label+" · "+(providers.status[provider] ?: "연결 전"),Modifier.weight(1f))
+                                            TextButton(onClick=openSettings){Text("공급자 설정")}
+                                        }
+                                    }
+                                    item {
+                                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                            CatalogKind.entries.filter { provider!=SourceProvider.YOUTUBE || it!=CatalogKind.ALBUM }.forEach { k ->
+                                                FilterChip(selected=catalogKind==k,onClick={group=null;catalogKind=k},label={Text(k.title)})
+                                            }
+                                        }
+                                    }
+                                    if(group!=null)item {TextButton(onClick={group=null;searchCount++}){Text("‹ "+group!!.title+" · 검색 결과")}}
+                                    if(catalogBusy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
+                                    if(catalogMessage.isNotBlank())item{Text(catalogMessage,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                                    items(catalog.distinctBy{it.kind.name+it.id},key={it.kind.name+it.id}){ entry ->
+                                        Surface(onClick={
+                                            if(entry.provider==SourceProvider.YOUTUBE)openCatalog(entry)
+                                            else if(entry.kind==CatalogKind.TRACK){
+                                                val queue=catalog.filter{it.kind==CatalogKind.TRACK}
+                                                playList(queue.map(::catalogSong),queue.indexOf(entry).coerceAtLeast(0))
+                                            } else group=entry
+                                        },shape=RoundedCornerShape(14.dp),color=Color(0xff191c21)){
+                                            Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                                Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xff234d80)),contentAlignment=Alignment.Center){Text(if(entry.kind==CatalogKind.TRACK)"♫" else "▤")}
+                                                Column(Modifier.weight(1f)){Text(entry.title,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Medium);Text(entry.provider.label+" · "+entry.kind.title+if(entry.subtitle.isBlank())"" else " · "+entry.subtitle,style=MaterialTheme.typography.bodySmall,color=Color(0xffadb3bc))}
+                                                Text(if(entry.provider==SourceProvider.YOUTUBE)"열기" else if(entry.kind==CatalogKind.TRACK)"▶" else "›")
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             if(tab==2){
@@ -355,7 +426,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                                item{EmptyCard("온라인 음원 제공자 없음","기기 음악 검색은 계속 이용할 수 있습니다.","네트워크 설정",openSettings)}
+                                item{EmptyCard("온라인 탐색",provider.label+" 검색을 이용하려면 공급자를 설정하세요.","온라인 검색",{tab=1;source=1;submit()})}
                             }
                             if(tab==4){
                                 item{Text("음악 라디오",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)}
@@ -377,7 +448,7 @@ class MainActivity : ComponentActivity() {
 
             }
         }
-        if(settings)NetworkSettings(network,onImport={networkPicker.launch(arrayOf("*/*"))},onConnect={connectNetwork()},onDismiss={settings=false})
+        if(settings)ProviderSettings(this,providers,registry,onImport={networkPicker.launch(arrayOf("*/*"))},onConf={confExport.launch("provider.conf")},onZip={zipExport.launch("OUR-MUSIC-provider.zip")},onDismiss={settings=false},onMusic={openOfficial("https://music.youtube.com/")})
     }
     @Composable private fun ActionTile(icon:String,title:String,sub:String,onClick:()->Unit){
         Surface(onClick=onClick,modifier=Modifier.width(158.dp),shape=RoundedCornerShape(18.dp),color=Color(0xff1c2026),border=BorderStroke(1.dp,Color(0xff2a3038))){
