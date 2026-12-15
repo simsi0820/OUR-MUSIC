@@ -7,6 +7,7 @@ import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 
 /** Owns native playback configuration and source admission, separate from UI. */
@@ -16,7 +17,8 @@ final class NativePlaybackEngine {
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
             .setBufferDurationsMs(20000, 50000, 1500, 3500)
             .build();
-        ExoPlayer player = new ExoPlayer.Builder(context)
+        ExoPlayer player = new ExoPlayer.Builder(context, new DefaultRenderersFactory(context).setEnableAudioFloatOutput(true))
+            .setMediaSourceFactory(StreamingNetworkEngine.create(context))
             .setLoadControl(loadControl)
             .build();
         player.setAudioAttributes(new AudioAttributes.Builder()
