@@ -27,6 +27,7 @@ internal class LiveGlassRenderer {
         uniform float density;
         uniform float lift;
         uniform float clarity;
+        uniform float wave;
         uniform float2 extent;
 
         half4 main(float2 p) {
@@ -37,7 +38,8 @@ internal class LiveGlassRenderer {
             float2 inward=(p-center)*(focus*(1.0-0.65*edge));
             float2 normal=q/max(r,0.001);
             float2 bend=normal*(edge*edge)*(3.7+2.5*lift)*density;
-            float2 uv=clamp(p-inward-bend,float2(0.5),extent-float2(0.5));
+            float2 ripple=float2(sin(q.y*2.8)*wave*1.3,sin(q.x*3.0)*wave*1.8)*density*(0.35+0.65*edge);
+            float2 uv=clamp(p-inward-bend-ripple,float2(0.5),extent-float2(0.5));
             float2 chroma=normal*edge*0.72*density;
             half4 base=content.eval(uv);
             half4 red=content.eval(clamp(uv+chroma,float2(0.5),extent-float2(0.5)));
@@ -47,7 +49,7 @@ internal class LiveGlassRenderer {
     """.trimIndent())
 
     fun draw(c:Canvas,host:View,hostX:Float,hostY:Float,width:Int,height:Int,
-             mask:Path,lens:RectF,lift:Float,density:Float,refract:Boolean=true,clarity:Float=0f):Boolean {
+             mask:Path,lens:RectF,lift:Float,density:Float,refract:Boolean=true,clarity:Float=0f,wave:Float=0f):Boolean {
         if(!c.isHardwareAccelerated||width<=0||height<=0)return false
         val padding=ceil(28f*density).toInt()
         val w=width+padding*2
@@ -66,6 +68,7 @@ internal class LiveGlassRenderer {
         shader.setFloatUniform("density",density)
         shader.setFloatUniform("lift",lift.coerceIn(0f,1.25f))
         shader.setFloatUniform("clarity",clarity.coerceIn(0f,1f))
+        shader.setFloatUniform("wave",wave.coerceIn(-1.2f,1.2f))
         shader.setFloatUniform("extent",w.toFloat(),h.toFloat())
         // The outer shell remains frosted. Pressed gel samples sharp pixels with
         // real GPU magnification/refraction; the release animation restores frost.

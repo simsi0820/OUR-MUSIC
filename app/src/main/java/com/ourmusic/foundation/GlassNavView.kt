@@ -3,6 +3,8 @@ package com.ourmusic.foundation
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
+import android.os.SystemClock
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -56,7 +58,7 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         val x=(hostLocation[0]-navLocation[0]).toFloat()
         val y=(hostLocation[1]-navLocation[1]).toFloat()
         val result=if(android.os.Build.VERSION.SDK_INT>=33) runCatching {
-            lensRenderer?.draw(c,host,x,y,width,height,gel,bounds,lift,dp(1f),clarity=clarity) ?: false
+            lensRenderer?.draw(c,host,x,y,width,height,gel,bounds,lift,dp(1f),clarity=clarity,wave=liquidWave) ?: false
         }.getOrDefault(false) else false
         if(!result)drawBackdrop(c,gel,GlassLensPhysics.fallbackZoom(lift,clarity))
     }
@@ -72,6 +74,17 @@ class GlassNavView(context: Context) : LinearLayout(context) {
     private var dragging=false
     private var fingerDown=false
     private var clarity=0f
+    private var liquidWave=0f
+    // Fast center follows the finger; softer independent springs carry the gel surface.
+    private var targetX=0f
+    private val centerSpring=GlassSpring()
+    private val liftSpring=GlassSpring()
+    private val stretchSpring=GlassSpring()
+    private val tailSpring=GlassSpring()
+    private val waveSpring=GlassSpring()
+    private var framePending=false
+    private var lastFrameNanos=0L
+    private val dragFrame=Choreographer.FrameCallback { nanos -> advanceDrag(nanos) }
     private var hover=0
     private var motion: ValueAnimator?=null
     private val pen=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -112,6 +125,7 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         if(selection!=null)selectedTab=selection.coerceIn(0,4)
         fingerDown=false
         dragging=false
+        stopDragFrames()
         parent?.requestDisallowInterceptTouchEvent(false)
         updateLabels(selectedTab)
         settle()
@@ -123,6 +137,7 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         selectedTab=n
         fingerDown=false
         dragging=false
+        stopDragFrames()
         updateLabels(n)
         settle()
     }
@@ -138,8 +153,10 @@ class GlassNavView(context: Context) : LinearLayout(context) {
     override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int) {
         super.onSizeChanged(w,h,ow,oh)
         motion?.cancel()
-        lens=center(selectedTab)
-        bulge=0f;stretch=0f;tail=0f;clarity=0f
+        stopDragFrames()
+        lens=center(selectedTab);targetX=lens
+        bulge=0f;stretch=0f;tail=0f;clarity=0f;liquidWave=0f
+        centerSpring.snap(lens);liftSpring.snap(0f);stretchSpring.snap(0f);tailSpring.snap(0f);waveSpring.snap(0f)
         fingerDown=false;dragging=false
         updateLabels(selectedTab)
         magnet()
@@ -158,28 +175,101 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         }
         postInvalidateOnAnimation()
     }
+    private fun stopDragFrames(){
+        if(framePending)Choreographer.getInstance().removeFrameCallback(dragFrame)
+        framePending=false;lastFrameNanos=0L
+    }
+    private fun requestDragFrame(){
+        if(!framePending&&fingerDown&&ValueAnimator.areAnimatorsEnabled()&&isAttachedToWindow){
+            framePending=true
+            Choreographer.getInstance().postFrameCallback(dragFrame)
+        }
+    }
+    private fun advanceDrag(nanos:Long){
+        framePending=false
+        if(!fingerDown||!isAttachedToWindow||!ValueAnimator.areAnimatorsEnabled()){
+            lastFrameNanos=0L
+            if(fingerDown){lens=targetX;bulge=0f;stretch=0f;tail=0f;liquidWave=0f;magnet()}
+            return
+        }
+        val dt=if(lastFrameNanos==0L)1f/120f else ((nanos-lastFrameNanos)/1e9f).coerceIn(0f,.05f)
+        lastFrameNanos=nanos
+        val idle=(SystemClock.uptimeMillis()-lastAt-16L).coerceAtLeast(0L)
+        val wind=velocity*exp(-idle.toFloat()/65f)
+        // Center responds very quickly while the trailing surface takes longer to settle.
+        centerSpring.step(targetX,dt,58f,.86f)
+        lens=centerSpring.value.coerceIn(center(0),center(4))
+        val lag=((targetX-lens)/max(1f,dp(22f))).coerceIn(-1.2f,1.2f)
+        liftSpring.step(min(1.24f,.95f+abs(wind)*.028f),dt,30f,.78f)
+        stretchSpring.step(min(1.2f,.32f+abs(wind)*.065f),dt,23f,.66f)
+        tailSpring.step((wind*.09f+lag*.35f).coerceIn(-1.2f,1.2f),dt,18f,.60f)
+        waveSpring.step((wind*.115f+lag*.38f).coerceIn(-1.2f,1.2f),dt,15f,.48f)
+        bulge=liftSpring.value.coerceIn(0f,1.24f)
+        stretch=stretchSpring.value.coerceIn(0f,1.2f)
+        tail=tailSpring.value.coerceIn(-1.2f,1.2f)
+        liquidWave=waveSpring.value.coerceIn(-1.2f,1.2f)
+        magnet()
+        requestDragFrame()
+    }
     private fun settle(){
+        stopDragFrames()
         motion?.cancel()
         val end=center(selectedTab)
         if(lens<0||width==0||!ValueAnimator.areAnimatorsEnabled()){
-            lens=end;bulge=0f;stretch=0f;tail=0f;clarity=0f;velocity=0f;magnet();return
+            lens=end;bulge=0f;stretch=0f;tail=0f;clarity=0f;liquidWave=0f;velocity=0f;magnet();return
         }
-        val start=lens;val startBulge=bulge;val startStretch=stretch;val startTail=tail;val startClarity=clarity
+        val start=lens;val startBulge=bulge;val startStretch=stretch;val startTail=tail;val startClarity=clarity;val startWave=liquidWave
         val kick=min(1.25f,.5f+abs(end-start)/max(1f,cell())*.26f+abs(velocity)*.04f)
+        val direction=if(abs(velocity)>.10f)sign(velocity) else if(abs(end-start)>1f)sign(end-start) else 1f
         motion=ValueAnimator.ofFloat(0f,1f).apply {
-            duration=340
+            duration=480
             interpolator=LinearInterpolator()
             addUpdateListener { animator ->
                 val t=animator.animatedValue as Float
-                val d=exp(-6.6f*t);val wave=sin(10.5f*t);val cosine=cos(10.5f*t)
+                // Preserve the original fast, bouncy return; follow it with a longer, softer surface wave.
+                val d=exp(-8.4f*t);val wave=sin(14.8f*t);val cosine=cos(14.8f*t)
                 lens=(end+(start-end)*d*(cosine+.35f*wave)).coerceIn(center(0)-dp(5f),center(4)+dp(5f))
-                bulge=max(0f,startBulge*d+kick*d*wave);stretch=startStretch*d+kick*d*wave;tail=startTail*d
-                clarity=GlassLensPhysics.releaseClarity(startClarity,t)
-                if(t>=.999f){lens=end;bulge=0f;stretch=0f;tail=0f;clarity=0f;velocity=0f}
+                bulge=max(0f,startBulge*d+kick*d*wave);stretch=startStretch*d+kick*d*wave
+                val slosh=GlassLensPhysics.releaseRipple(startWave,kick*direction,t)
+                liquidWave=slosh
+                tail=(startTail*d+.34f*slosh).coerceIn(-1.2f,1.2f)
+                clarity=GlassLensPhysics.releaseClarity(startClarity,(t*480f/340f).coerceAtMost(1f))
+                if(t>=.999f){lens=end;bulge=0f;stretch=0f;tail=0f;clarity=0f;liquidWave=0f;velocity=0f}
                 magnet()
             }
             start()
         }
+    }
+    /** Two-flow cubic capsule: the leading and trailing shoulders deform
+     * independently while tangent-continuous curves keep the rim soft. */
+    private fun buildGel(l:Float,top:Float,r:Float,bottom:Float,round:Float){
+        gel.reset()
+        val xl=l+round;val xr=r-round;val span=xr-xl
+        if(span<dp(3f)||abs(liquidWave)+abs(tail)<.025f){
+            gel.addRoundRect(bounds,round,round,Path.Direction.CW)
+            return
+        }
+        val wave=dp(4.0f)*liquidWave
+        val slope=dp(2.6f)*tail+wave*.42f
+        val tl=top-slope;val tr=top+slope
+        val bl=bottom+slope*.55f;val br=bottom-slope*.55f
+        val cy=(top+bottom)/2f
+        val yl=cy+wave*.35f;val yr=cy-wave*.35f
+        val mid=(xl+xr)*.5f
+        val peak=top-wave*.68f
+        val trough=bottom+wave*.42f
+        val k=.5522848f
+        gel.moveTo(xl,tl)
+        gel.cubicTo(xl+span*.17f,tl,mid-span*.17f,peak,mid,peak)
+        gel.cubicTo(mid+span*.17f,peak,xr-span*.17f,tr,xr,tr)
+        gel.cubicTo(xr+round*k,tr,r,yr-(yr-tr)*k,r,yr)
+        gel.cubicTo(r,yr+(br-yr)*k,xr+round*k,br,xr,br)
+        gel.cubicTo(xr-span*.17f,br,mid+span*.17f,trough,mid,trough)
+        gel.cubicTo(mid-span*.17f,trough,xl+span*.17f,bl,xl,bl)
+        gel.cubicTo(xl-round*k,bl,l,yl+(bl-yl)*k,l,yl)
+        gel.cubicTo(l,yl-(yl-tl)*k,xl-round*k,tl,xl,tl)
+        gel.close()
+        gel.computeBounds(bounds,true)
     }
     override fun onDraw(c:Canvas){
         super.onDraw(c)
@@ -199,7 +289,7 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         val top=dp(5f)-dp(15f)*lift;val bottom=h-dp(5f)+dp(5f)*lift
         if(lift<.02f){l=max(dp(2f),l);r=min(width-dp(2f),r)}
         bounds.set(l,top,r,bottom);val round=min(bounds.width()/2,bounds.height()/2)
-        gel.reset();gel.addRoundRect(bounds,round,round,Path.Direction.CW)
+        buildGel(l,top,r,bottom,round)
         pen.style=Paint.Style.FILL;pen.shader=null;pen.color=0x26000000
         c.save();c.translate(0f,dp(3f));c.drawPath(gel,pen);c.restore()
         drawRefraction(c,lift,clarity)
@@ -220,15 +310,18 @@ class GlassNavView(context: Context) : LinearLayout(context) {
     }
     private fun begin(e:MotionEvent){
         motion?.cancel()
+        stopDragFrames()
         downX=e.x;lastX=e.x;lastAt=e.eventTime;velocity=0f
         hover=index(e.x);dragging=false;fingerDown=true;clarity=1f
         val enabled=ValueAnimator.areAnimatorsEnabled()
         bulge=if(enabled).95f else 0f
         stretch=if(enabled).32f else 0f
-        tail=0f
-        lens=e.x.coerceIn(center(0),center(4))
+        tail=0f;liquidWave=0f
+        lens=e.x.coerceIn(center(0),center(4));targetX=lens
+        centerSpring.snap(lens);liftSpring.snap(bulge);stretchSpring.snap(stretch);tailSpring.snap(0f);waveSpring.snap(0f)
         updateLabels(hover)
         magnet()
+        requestDragFrame()
     }
     // Observe the entire touch lifecycle, including taps consumed by child TextViews.
     override fun dispatchTouchEvent(e:MotionEvent):Boolean {
@@ -252,14 +345,11 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         parent?.requestDisallowInterceptTouchEvent(true)
         val delta=e.x-lastX;val elapsed=max(8L,e.eventTime-lastAt)
         velocity=.55f*velocity+.45f*(delta/max(1f,dp(1f))*16f/elapsed)
-        val enabled=ValueAnimator.areAnimatorsEnabled()
-        bulge=if(enabled)min(1.24f,.95f+abs(velocity)*.028f) else 0f
-        stretch=if(enabled)min(1.2f,.36f+abs(velocity)*.065f) else 0f
-        tail=if(enabled)(velocity*.08f).coerceIn(-1.2f,1.2f) else 0f
-        lastX=e.x;lastAt=e.eventTime;lens=e.x.coerceIn(center(0),center(4))
+        lastX=e.x;lastAt=e.eventTime;targetX=e.x.coerceIn(center(0),center(4))
         val n=index(e.x)
         if(n!=hover){hover=n;updateLabels(n);GlassSwipeHaptics.tick(this)}
-        magnet()
+        if(ValueAnimator.areAnimatorsEnabled())requestDragFrame()
+        else{lens=targetX;bulge=0f;stretch=0f;tail=0f;liquidWave=0f;magnet()}
     }
     override fun onTouchEvent(e:MotionEvent):Boolean{
         when(e.actionMasked){
@@ -271,7 +361,7 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         return true
     }
     override fun performClick():Boolean{super.performClick();return true}
-    override fun onDetachedFromWindow(){motion?.cancel();fingerDown=false;dragging=false;clarity=0f;super.onDetachedFromWindow()}
+    override fun onDetachedFromWindow(){motion?.cancel();stopDragFrames();fingerDown=false;dragging=false;clarity=0f;liquidWave=0f;super.onDetachedFromWindow()}
 }
 
 /** Small monochrome vector glyphs, drawn at device density. */
