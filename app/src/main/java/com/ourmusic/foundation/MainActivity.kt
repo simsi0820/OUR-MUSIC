@@ -76,6 +76,8 @@ import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
     private lateinit var glassNav: GlassNavView
+    private lateinit var miniGlass: GlassMiniPlayer
+    private val navOrder=listOf(0,3,4,2,1)
     private fun px(dp: Int)=(dp*resources.displayMetrics.density+.5f).toInt()
     private var player by mutableStateOf<MediaController?>(null)
     private lateinit var connection: ListenableFuture<MediaController>
@@ -129,20 +131,25 @@ class MainActivity : ComponentActivity() {
         val host=ComposeView(this)
         frame.addView(host,FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT))
         glassNav=GlassNavView(this).apply { backdropHost=host }
-        val navParams=FrameLayout.LayoutParams(px(440),px(76),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin=px(8) }
+        miniGlass=GlassMiniPlayer(this).apply { backdropHost=host }
+        val navParams=FrameLayout.LayoutParams(px(440),px(66),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin=px(8) }
+        val miniParams=FrameLayout.LayoutParams(px(440),px(57),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin=px(78) }
+        frame.addView(miniGlass,miniParams)
         frame.addView(glassNav,navParams)
         frame.addOnLayoutChangeListener { _,left,_,right,_,_,_,_,_ ->
             val w=(right-left-px(32)).coerceAtLeast(1).coerceAtMost(px(440))
             if(navParams.width!=w){navParams.width=w;glassNav.layoutParams=navParams}
+            if(miniParams.width!=w){miniParams.width=w;miniGlass.layoutParams=miniParams}
         }
-        ViewCompat.setOnApplyWindowInsetsListener(glassNav) { _,insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { _,insets ->
             val bottom=insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom+px(8)
             if(navParams.bottomMargin!=bottom){navParams.bottomMargin=bottom;glassNav.layoutParams=navParams}
+            if(miniParams.bottomMargin!=bottom+px(70)){miniParams.bottomMargin=bottom+px(70);miniGlass.layoutParams=miniParams}
             insets
         }
         setContentView(frame)
         host.setContent { MaterialTheme(colorScheme = darkColorScheme(primary=Color(0xff438fff),onPrimary=Color(0xff08192f),background=Color(0xff08090b),surface=Color(0xff15171a),surfaceVariant=Color(0xff25282d),onSurface=Color(0xfff6f7fa))) { Screen() } }
-        ViewCompat.requestApplyInsets(glassNav)
+        ViewCompat.requestApplyInsets(frame)
     }
     private fun readSong(uri: Uri): Song {
         var title = uri.lastPathSegment ?: "음악"
@@ -196,8 +203,15 @@ class MainActivity : ComponentActivity() {
         val full=expanded && now!=null
         SideEffect {
             glassNav.visibility=if(full) View.GONE else View.VISIBLE
-            glassNav.onSelect={index->tab=index}
-            glassNav.select(tab)
+            glassNav.onSelect={index->tab=navOrder[index]}
+            glassNav.select(navOrder.indexOf(tab).coerceAtLeast(0))
+            miniGlass.visibility=if(full) View.GONE else View.VISIBLE
+            miniGlass.onOpen={if(now!=null)expanded=true else {tab=2;favoriteOnly=false;artistFilter=null}}
+            miniGlass.onPrevious={player?.seekToPreviousMediaItem()}
+            miniGlass.onNext={player?.seekToNextMediaItem()}
+            miniGlass.onPlay={if(now==null){if(songs.isNotEmpty())playList(songs.toList(),0) else tab=2}else player?.let{if(it.isPlaying)it.pause() else it.play()}}
+            miniGlass.bind(now?.title ?: "재생할 음악 선택",now?.artist ?: "OUR MUSIC",playing)
+
         }
         LaunchedEffect(jamendoId,requested,refresh) {
             onlineSongs.clear()
@@ -219,7 +233,7 @@ class MainActivity : ComponentActivity() {
         val active=now
         val openSettings: () -> Unit = {keyDraft=jamendoId;settings=true}
         val submit: () -> Unit = {requested=query.trim();refresh+=1}
-        val titles=listOf("홈","검색","보관함")
+        val titles=listOf("홈","검색","보관함","둘러보기","라디오")
         Scaffold { inset ->
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xff10243f),Color(0xff101216),Color(0xff08090b))))) {
                 BoxWithConstraints(Modifier.fillMaxSize().padding(top=inset.calculateTopPadding()).padding(horizontal=16.dp)) {
@@ -230,8 +244,8 @@ class MainActivity : ComponentActivity() {
                             Column(Modifier.width(176.dp).fillMaxHeight().padding(top=16.dp,bottom=100.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                                 Text("OUR MUSIC",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,letterSpacing=1.5.sp)
                                 Text("음악을 나만의 방식으로",style=MaterialTheme.typography.bodySmall,color=Color(0xffa4a9b1))
-                                titles.forEachIndexed { i,t -> Surface(onClick={tab=i},shape=RoundedCornerShape(14.dp),color=if(i==tab)Color(0xff1b304a) else Color(0x10272d36)){ Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=13.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                                    Icon(listOf(Icons.Rounded.Home,Icons.Rounded.Search,Icons.Rounded.List)[i],contentDescription=null,modifier=Modifier.size(21.dp),tint=if(i==tab)Color(0xff69a9ff) else Color(0xffa2a7af))
+                                navOrder.forEach { i -> val t=titles[i]; Surface(onClick={tab=i},shape=RoundedCornerShape(14.dp),color=if(i==tab)Color(0xff1b304a) else Color(0x10272d36)){ Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=13.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                    Icon(when(i){0->Icons.Rounded.Home;1->Icons.Rounded.Search;else->Icons.Rounded.List},contentDescription=null,modifier=Modifier.size(21.dp),tint=if(i==tab)Color(0xff69a9ff) else Color(0xffa2a7af))
                                     Text(t,fontWeight=if(i==tab)FontWeight.SemiBold else FontWeight.Normal)
                                 } } }
                                 HorizontalDivider(color=Color(0xff2b3037))
@@ -240,10 +254,10 @@ class MainActivity : ComponentActivity() {
                                 Text("${local.size}곡 · 기기 음악",style=MaterialTheme.typography.bodySmall)
                             }
                         }
-                        LazyColumn(Modifier.weight(1f).fillMaxHeight(),contentPadding=PaddingValues(top=16.dp,bottom=if(active!=null)180.dp else 116.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                        LazyColumn(Modifier.weight(1f).fillMaxHeight(),contentPadding=PaddingValues(top=16.dp,bottom=170.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                             item {
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                                    Column(Modifier.weight(1f)){Text(titles[tab],style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold);Text(if(tab==0)"지금 듣고 싶은 음악" else if(tab==1)"곡, 앨범, 아티스트 찾기" else "내 음악 컬렉션",color=Color(0xffa5aab2),style=MaterialTheme.typography.bodyMedium)}
+                                    Column(Modifier.weight(1f)){Text(titles[tab],style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold);Text(if(tab==0)"지금 듣고 싶은 음악" else if(tab==1)"곡, 앨범, 아티스트 찾기" else if(tab==2)"내 음악 컬렉션" else if(tab==3)"새로운 음악을 만나보세요" else "음악 연속 재생",color=Color(0xffa5aab2),style=MaterialTheme.typography.bodyMedium)}
                                     IconButton(onClick=openSettings){Icon(Icons.Rounded.Settings,contentDescription="설정",modifier=Modifier.size(23.dp))}
                                 }
                             }
@@ -335,6 +349,27 @@ class MainActivity : ComponentActivity() {
                                 if(library.isEmpty())item{EmptyCard("표시할 음악이 없어요","음악 파일을 추가하면 이곳에 곡과 아티스트가 표시됩니다.","파일 가져오기",{picker.launch(arrayOf("audio/*"))})}
                                 else items(library,key={it.videoId}){song->SongRow(song){playList(library,library.indexOf(song))}}
                             }
+                            if(tab==3){
+                                item{Text("장르 탐색",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)}
+                                item{
+                                    listOf(listOf("Pop","Rock"),listOf("Jazz","Electronic"),listOf("Classical","Ambient")).forEach { pair ->
+                                        Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                            pair.forEach { genre ->
+                                                Surface(onClick={query=genre;source=1;tab=1;requested=genre;refresh+=1},modifier=Modifier.weight(1f),shape=RoundedCornerShape(10.dp),color=Color(0xff17375b)){
+                                                    Text(genre,Modifier.padding(22.dp),fontWeight=FontWeight.Bold)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if(jamendoId.isBlank())item{EmptyCard("온라인 음악 연결","Jamendo Client ID를 연결해 장르별 음악을 탐색하세요.","연결 설정",openSettings)}
+                                else items(onlineSongs,key={it.videoId}){song->SongRow(song){playList(onlineSongs.toList(),onlineSongs.indexOf(song))}}
+                            }
+                            if(tab==4){
+                                item{Text("음악 라디오",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)}
+                                item{EmptyCard("내 음악 믹스","저장한 음악을 무작위 순서로 연속 재생합니다.","재생 시작",{if(local.isNotEmpty())playList(local.shuffled(),0) else picker.launch(arrayOf("audio/*"))})}
+                                item{EmptyCard("온라인 믹스","현재 Jamendo 검색 결과를 연속 재생합니다. 실시간 방송국 스트리밍은 아닙니다.","재생 시작",{if(onlineSongs.isNotEmpty())playList(onlineSongs.shuffled(),0) else {tab=1;source=1}})}
+                            }
                             if(note.isNotEmpty())item{Text(note,color=MaterialTheme.colorScheme.error)}
                         }
                         if(triple && active!=null){
@@ -347,15 +382,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                active?.let { song ->
-                    Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom=86.dp,start=16.dp,end=16.dp).widthIn(max=600.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xed202b3b)).padding(12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                        TrackArt(song,Modifier.size(44.dp))
-                        Column(Modifier.weight(1f).clickable{expanded=true}){Text(song.title,maxLines=1,overflow=TextOverflow.Ellipsis);Text(song.artist,style=MaterialTheme.typography.bodySmall,maxLines=1)}
-                        TextButton(onClick={player?.seekToPreviousMediaItem()}){Text("⏮")}
-                        TextButton(onClick={player?.let{if(it.isPlaying)it.pause() else it.play()}}){Text(if(playing)"Ⅱ" else "▶")}
-                        TextButton(onClick={player?.seekToNextMediaItem()}){Text("⏭")}
-                    }
-                }
+
             }
         }
         if(settings)AlertDialog(onDismissRequest={settings=false},title={Text("온라인 음원 · Jamendo")},text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
