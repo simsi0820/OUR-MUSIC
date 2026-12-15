@@ -2189,6 +2189,26 @@ jobs:
           JAVA
           javac -d "$tmp" engine/src/main/java/com/ourmusic/player/SignalReport.java "$tmp/SignalReportTest.java"
           java -cp "$tmp" com.ourmusic.player.SignalReportTest
+      - name: Integrate local uncompressed DSDIFF support
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          root=Path("source/OUR-MUSIC");base=root/"app/src/main/java/com/ourmusic/player"
+          shutil.copyfile("engine/src/main/java/com/ourmusic/player/DffStreamingExtractor.java",base/"DffStreamingExtractor.java")
+          p=base/"StreamingNetworkEngine.java";s=p.read_text()
+          old="Extractor[] combined = new Extractor[original.length+1];"
+          assert s.count(old)==1,old
+          s=s.replace(old,"Extractor[] combined = new Extractor[original.length+2];",1)
+          old="System.arraycopy(original,0,combined,1,original.length);"
+          assert s.count(old)==1,old
+          s=s.replace(old,"combined[1] = new DffStreamingExtractor();\n                      System.arraycopy(original,0,combined,2,original.length);",1)
+          p.write_text(s)
+          p=base/"MainActivity.java";s=p.read_text()
+          old="DSF · 고해상도 파일 가져오기"
+          assert s.count(old)==1,old
+          p.write_text(s.replace(old,"DSF / DFF(비압축) · 고해상도 파일 가져오기",1))
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
