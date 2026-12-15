@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.6 signed release APK
+name: Build OUR MUSIC V1.7 signed release APK
 on:
   push:
     paths:
@@ -923,6 +923,147 @@ jobs:
           s=s.replace('section("음원과 연결");page.addView(button("재생 경로 및 음원 우선순위",this::connectionSettings));page.addView(txt("곡을 길게 눌러 동일 곡의 기기 파일 또는 공식 서비스 링크를 연결하세요. 서비스 로그인은 공식 앱/웹에서 진행되며 OUR MUSIC 계정 연동은 아직 지원하지 않습니다.",13,MUTED,false));','section("음원과 연결");page.addView(button("재생 경로 · 음원 소스 · 음질",this::connectionSettings));')
           p.write_text(s)
           PY
+      - name: Apply V1.7 unified Now Playing redesign
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC");base=root/"app/src/main/java/com/ourmusic/player"
+          p=root/"app/build.gradle";s=p.read_text();assert s.count("versionCode 106; versionName '1.6'")==1
+          p.write_text(s.replace("versionCode 106; versionName '1.6'","versionCode 107; versionName '1.7'"))
+          p=base/"MainActivity.java";s=p.read_text()
+          s=s.replace("OUR MUSIC · V1.6","OUR MUSIC · V1.7")
+          a=s.index("private void officialVideo(YouTubeCatalog.Item item)")
+          b=s.index("private void openMusic(",a)
+          s=s[:a]+r'''private void officialVideo(YouTubeCatalog.Item item){
+                  if(adFreeOnly)return;
+                  if(controller!=null)controller.pause();
+                  ArrayList<String> ids=new ArrayList<>(),titles=new ArrayList<>(),artists=new ArrayList<>(),covers=new ArrayList<>();
+                  ArrayList<YouTubeCatalog.Item> list=new ArrayList<>(tab==1?musicResults:discovery);
+                  if(!list.contains(item))list.add(0,item);
+                  int selected=0;
+                  for(YouTubeCatalog.Item i:list){
+                      if(i.musicScore<100&&!i.id.equals(item.id))continue;
+                      if(ids.contains(i.id))continue;
+                      if(i.id.equals(item.id))selected=ids.size();
+                      ids.add(i.id);titles.add(android.text.Html.fromHtml(i.title,android.text.Html.FROM_HTML_MODE_LEGACY).toString());artists.add(i.channel);covers.add(i.thumbnail);
+                      if(ids.size()>=50)break;
+                  }
+                  Intent intent=new Intent(this,StreamingActivity.class).putExtra("video_id",item.id)
+                      .putExtra("track_title",android.text.Html.fromHtml(item.title,android.text.Html.FROM_HTML_MODE_LEGACY).toString()).putExtra("track_artist",item.channel).putExtra("track_cover",item.thumbnail)
+                      .putStringArrayListExtra("queue_ids",ids).putStringArrayListExtra("queue_titles",titles).putStringArrayListExtra("queue_artists",artists).putStringArrayListExtra("queue_covers",covers).putExtra("queue_index",selected);
+                  startActivity(intent);
+              }
+              '''+s[b:]
+          p.write_text(s)
+          p=base/"StreamingActivity.java";s=p.read_text()
+          a=s.index("String direct=videoId(getIntent()")
+          b=s.index('button("‹ OUR MUSIC",this::finish);TextView title=',a)
+          s=s[:a]+'''String direct=videoId(getIntent().getStringExtra("video_id")==null?"":getIntent().getStringExtra("video_id"));
+                  if(direct!=null){buildNowPlaying(direct);return;}
+                  '''+s[b:]
+          a=s.index("    private String apiKey()")
+          s=s[:a]+r'''    private boolean nowMode=false,visible=false,dragging=false,ready=false;
+              private LinearLayout lyricHost,nowRoot;
+              private TextView nowTitle,nowArtist,playKey,clock,total,notice,queueKey,heart;
+              private ImageView cover;
+              private SeekBar progress;
+              private ArrayList<String> ids,titles,artists,covers;
+              private int selected=0,serial=0,stateCode=-1;
+              private double duration=0;
+              private final java.util.concurrent.ExecutorService coverWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
+              private final android.os.Handler nowHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+              private final Runnable pulse=new Runnable(){public void run(){
+                  if(!visible||!nowMode||web==null)return;WebView current=web;int token=serial;
+                  current.evaluateJavascript("(function(){try{var p=window.ourPlayer;if(!p||!p.getCurrentTime)return [0,0,-1,0];return [p.getCurrentTime(),p.getDuration(),p.getPlayerState(),window.ourError||0]}catch(e){return [0,0,-1,0]}})()",value->{
+                      if(!visible||current!=web||token!=serial)return;
+                      try{
+                          org.json.JSONArray result=new org.json.JSONArray(value);
+                          double position=result.optDouble(0,0);duration=result.optDouble(1,0);stateCode=result.optInt(2,-1);int error=result.optInt(3,0);
+                          ready=duration>0||stateCode==1||stateCode==2||stateCode==5;
+                          playKey.setText(stateCode==1?"Ⅱ":"▶");playKey.setContentDescription(stateCode==1?"일시정지":"재생");
+                          clock.setText(formatTime(position));total.setText(formatTime(duration));
+                          if(!dragging)progress.setProgress(duration>0?(int)(1000*Math.max(0,Math.min(1,position/duration))):0);
+                          if(lyricsPanel!=null)lyricsPanel.update(ready?(long)(position*1000):-1);
+                          notice.setText(error!=0?"이 곡의 공식 재생이 제한됩니다":stateCode==1?"YouTube · 재생 중":stateCode==3?"YouTube · 불러오는 중":ready?"YouTube · "+(stateCode==0?"재생 완료":"재생 대기"):"YouTube · 플레이어에서 재생 시작");
+                      }catch(Exception ignored){}
+                  });nowHandler.postDelayed(this,250);
+              }};
+              private String formatTime(double value){long sec=Double.isFinite(value)?Math.max(0,(long)value):0;return String.format(Locale.ROOT,"%d:%02d",sec/60,sec%60);}
+              private String value(ArrayList<String> list,int index,String fallback){return list!=null&&index>=0&&index<list.size()&&list.get(index)!=null?list.get(index):fallback;}
+              private GradientDrawable round(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
+              private TextView label(String value,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setIncludeFontPadding(false);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
+              private LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+              private void spacer(LinearLayout l,int size){l.addView(new View(this),new LinearLayout.LayoutParams(-1,dp(size)));}
+              private TextView control(String name,int size,Runnable action){
+                  TextView t=label(name,size,0xfff7f7fa,true);t.setGravity(android.view.Gravity.CENTER);GradientDrawable bg=round(0x24ffffff,30);bg.setStroke(dp(1),0x40ffffff);t.setBackground(bg);
+                  t.setOnClickListener(v->{v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);if(android.animation.ValueAnimator.areAnimatorsEnabled()){v.setScaleX(.88f);v.setScaleY(.88f);v.animate().scaleX(1).scaleY(1).setDuration(420).setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start();}action.run();});return t;
+              }
+              private void command(String function){if(web!=null&&visible)web.evaluateJavascript("try{if(window.ourPlayer){"+function+"}}catch(e){}",null);}
+              private void buildNowPlaying(String direct){
+                  nowMode=true;
+                  ids=getIntent().getStringArrayListExtra("queue_ids");titles=getIntent().getStringArrayListExtra("queue_titles");artists=getIntent().getStringArrayListExtra("queue_artists");covers=getIntent().getStringArrayListExtra("queue_covers");
+                  if(ids==null||!ids.contains(direct)){ids=new ArrayList<>();ids.add(direct);titles=new ArrayList<>();titles.add(getIntent().getStringExtra("track_title"));artists=new ArrayList<>();artists.add(getIntent().getStringExtra("track_artist"));covers=new ArrayList<>();covers.add(getIntent().getStringExtra("track_cover"));}
+                  selected=ids.indexOf(direct);
+                  getWindow().setStatusBarColor(0xff101012);getWindow().setNavigationBarColor(0xff09090a);
+                  nowRoot=vertical();nowRoot.setPadding(dp(19),dp(7),dp(19),dp(12));nowRoot.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff31323a,0xff17171c,0xff09090a}));
+                  ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setVerticalScrollBarEnabled(false);sc.addView(nowRoot);setContentView(sc);
+                  LinearLayout top=new LinearLayout(this);top.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                  top.addView(control("⌄",24,this::finish),new LinearLayout.LayoutParams(dp(43),dp(43)));
+                  TextView tag=label("NOW PLAYING",12,0xffb9b9c0,true);tag.setGravity(android.view.Gravity.CENTER);top.addView(tag,new LinearLayout.LayoutParams(0,-2,1));
+                  top.addView(control("⋯",23,()->new AlertDialog.Builder(this).setTitle("현재 곡").setItems(new String[]{"가사 설정은 아래 가사 메뉴에서 변경","공식 YouTube에서 열기"},(d,i)->{if(i==1)external("https://www.youtube.com/watch?v="+ids.get(selected));}).show()),new LinearLayout.LayoutParams(dp(43),dp(43)));nowRoot.addView(top);spacer(nowRoot,14);
+                  LinearLayout info=new LinearLayout(this);info.setGravity(android.view.Gravity.CENTER_VERTICAL);cover=new ImageView(this);cover.setBackground(round(0xff34343a,13));cover.setClipToOutline(true);cover.setScaleType(ImageView.ScaleType.CENTER_CROP);info.addView(cover,new LinearLayout.LayoutParams(dp(68),dp(68)));
+                  LinearLayout words=vertical();words.setPadding(dp(12),0,dp(8),0);nowTitle=label("",21,0xffffffff,true);nowTitle.setMaxLines(2);nowTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);words.addView(nowTitle);spacer(words,5);nowArtist=label("",15,0xffc2c2ca,false);nowArtist.setSingleLine();nowArtist.setEllipsize(android.text.TextUtils.TruncateAt.END);words.addView(nowArtist);info.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+                  heart=control("♡",24,()->{String id=ids.get(selected);android.content.SharedPreferences p=getSharedPreferences("online_likes",MODE_PRIVATE);p.edit().putBoolean(id,!p.getBoolean(id,false)).apply();updateHeart();});info.addView(heart,new LinearLayout.LayoutParams(dp(43),dp(43)));nowRoot.addView(info);spacer(nowRoot,13);
+                  holder=vertical();holder.setBackground(round(0xff101013,16));holder.setClipToOutline(true);nowRoot.addView(holder,new LinearLayout.LayoutParams(-1,-2));
+                  notice=label("YouTube · 공식 플레이어",11,0xffaaaab2,false);status=notice;spacer(nowRoot,5);nowRoot.addView(notice);
+                  spacer(nowRoot,9);lyricHost=vertical();nowRoot.addView(lyricHost,new LinearLayout.LayoutParams(-1,dp(172)));
+                  spacer(nowRoot,6);progress=new SeekBar(this);progress.setMax(1000);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(0xfff1f1f4));progress.setThumbTintList(android.content.res.ColorStateList.valueOf(0xfff1f1f4));nowRoot.addView(progress,new LinearLayout.LayoutParams(-1,dp(28)));
+                  progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){dragging=true;}public void onProgressChanged(SeekBar b,int n,boolean u){if(u)clock.setText(formatTime(duration*n/1000));}public void onStopTrackingTouch(SeekBar b){if(ready&&duration>0)command("window.ourPlayer.seekTo("+Double.toString(duration*b.getProgress()/1000)+",true)");dragging=false;}});
+                  LinearLayout times=new LinearLayout(this);clock=label("0:00",12,0xffb7b7bf,true);total=label("0:00",12,0xffb7b7bf,true);times.addView(clock,new LinearLayout.LayoutParams(0,-2,1));times.addView(total);nowRoot.addView(times);spacer(nowRoot,12);
+                  LinearLayout controls=new LinearLayout(this);controls.setGravity(android.view.Gravity.CENTER);
+                  controls.addView(control("⏮",27,()->move(-1)),new LinearLayout.LayoutParams(dp(66),dp(57)));View left=new View(this);controls.addView(left,new LinearLayout.LayoutParams(0,1,1));
+                  playKey=control("▶",32,()->{if(stateCode==1)command("window.ourPlayer.pauseVideo()");else command("window.ourPlayer.playVideo()");});controls.addView(playKey,new LinearLayout.LayoutParams(dp(77),dp(72)));controls.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));controls.addView(control("⏭",27,()->move(1)),new LinearLayout.LayoutParams(dp(66),dp(57)));nowRoot.addView(controls);spacer(nowRoot,10);
+                  queueKey=control("☰  재생 대기열",14,this::showQueue);nowRoot.addView(queueKey,new LinearLayout.LayoutParams(-1,dp(42)));
+                  loadSong(selected);
+                  if(android.animation.ValueAnimator.areAnimatorsEnabled()){nowRoot.setAlpha(.55f);nowRoot.setTranslationY(dp(18));nowRoot.animate().alpha(1).translationY(0).setDuration(430).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();}
+              }
+              private void updateHeart(){heart.setText(getSharedPreferences("online_likes",MODE_PRIVATE).getBoolean(ids.get(selected),false)?"♥":"♡");}
+              private void move(int offset){int n=selected+offset;if(n<0||n>=ids.size()){Toast.makeText(this,"대기열의 끝입니다",Toast.LENGTH_SHORT).show();return;}loadSong(n);}
+              private void showQueue(){String[] labels=new String[ids.size()];for(int i=0;i<ids.size();i++)labels[i]=value(titles,i,"음악")+" · "+value(artists,i,"").replaceFirst(" (?i:[–-] topic)$","");new AlertDialog.Builder(this).setTitle("재생 대기열").setSingleChoiceItems(labels,selected,(d,i)->{d.dismiss();loadSong(i);}).setNegativeButton("닫기",null).show();}
+              private void loadSong(int index){
+                  String id=ids.get(index);if(!id.matches("[A-Za-z0-9_-]{11}"))return;selected=index;int token=++serial;ready=false;duration=0;stateCode=-1;
+                  String song=value(titles,index,"현재 음악"),artist=value(artists,index,"YouTube").replaceFirst(" (?i:[–-] topic)$","");
+                  nowTitle.setText(song);nowArtist.setText(artist);updateHeart();cover.setImageDrawable(null);progress.setProgress(0);clock.setText("0:00");total.setText("0:00");playKey.setText("▶");queueKey.setText("☰  재생 대기열  "+(selected+1)+" / "+ids.size());
+                  getIntent().putExtra("track_title",song).putExtra("track_artist",artist).putExtra("video_id",id);
+                  showPlayer("https://www.youtube.com/embed/"+id+"?playsinline=1","https://www.youtube.com/watch?v="+id,"YouTube · 공식 플레이어");
+                  if(lyricsPanel!=null){lyricsPanel.setTrackInfo("youtube:"+id,song,artist);lyricsPanel.expandLyrics();}
+                  String image=value(covers,index,"");
+                  coverWorker.execute(()->{try{
+                      Uri u=Uri.parse(image);if(!"https".equals(u.getScheme())||!"i.ytimg.com".equals(u.getHost()))return;
+                      HttpURLConnection c=(HttpURLConnection)new URL(image).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(5000);c.setReadTimeout(5000);
+                      try{if(c.getResponseCode()!=200)return;Bitmap bmp;try(java.io.InputStream in=c.getInputStream()){BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=2;bmp=BitmapFactory.decodeStream(in,null,o);}if(bmp==null)return;
+                          Bitmap tiny=Bitmap.createScaledBitmap(bmp,1,1,true);int pixel=tiny.getPixel(0,0);int red=android.graphics.Color.red(pixel),green=android.graphics.Color.green(pixel),blue=android.graphics.Color.blue(pixel);
+                          int tint=android.graphics.Color.rgb(20+red/4,20+green/4,24+blue/4);runOnUiThread(()->{if(token!=serial||isDestroyed())return;cover.setImageBitmap(bmp);nowRoot.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{tint,0xff16161a,0xff09090a}));getWindow().setStatusBarColor(tint);});
+                      }finally{c.disconnect();}
+                  }catch(Exception ignored){}});
+                  nowHandler.removeCallbacks(pulse);if(visible)nowHandler.post(pulse);
+              }
+          '''+s[a:]
+          s=s.replace("import java.util.Collections;","import java.util.Collections;\nimport java.util.ArrayList;")
+          old='holder.addView(lyricsPanel,new LinearLayout.LayoutParams(-1,-2));lyricsHandler.post(lyricsTick);'
+          assert s.count(old)==1
+          s=s.replace(old,'if(nowMode){lyricHost.addView(lyricsPanel,new LinearLayout.LayoutParams(-1,-1));}else{holder.addView(lyricsPanel,new LinearLayout.LayoutParams(-1,-2));lyricsHandler.post(lyricsTick);}')
+          s=s.replace('holder.removeView(lyricsPanel);lyricsPanel=null;','if(lyricsPanel.getParent() instanceof ViewGroup)((ViewGroup)lyricsPanel.getParent()).removeView(lyricsPanel);lyricsPanel=null;')
+          s=s.replace("playerVars:{playsinline:1,origin:'","events:{onError:function(e){window.ourError=e.data}},playerVars:{playsinline:1,controls:1,origin:'")
+          old='@Override protected void onPause(){'
+          assert s.count(old)==1
+          s=s.replace(old,old+'visible=false;nowHandler.removeCallbacks(pulse);if(nowMode){commandPause();if(web!=null)web.onPause();super.onPause();return;}')
+          old='@Override protected void onResume(){super.onResume();'
+          assert s.count(old)==1
+          s=s.replace(old,old+'visible=true;if(nowMode){if(web!=null)web.onResume();nowHandler.removeCallbacks(pulse);nowHandler.post(pulse);return;}')
+          s=s.replace('@Override protected void onDestroy(){','private void commandPause(){if(web!=null)web.evaluateJavascript("try{if(window.ourPlayer)window.ourPlayer.pauseVideo()}catch(e){}",null);}\n    @Override protected void onDestroy(){nowHandler.removeCallbacks(pulse);coverWorker.shutdownNow();')
+          p.write_text(s)
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -943,16 +1084,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.6.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.6.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.7.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.7.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.6.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.7.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.6-APK
-          path: output/OUR-MUSIC-V1.6.apk
+          name: OUR-MUSIC-V1.7-APK
+          path: output/OUR-MUSIC-V1.7.apk
           if-no-files-found: error
