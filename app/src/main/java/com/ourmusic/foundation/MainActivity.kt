@@ -12,6 +12,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import coil.compose.AsyncImage
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -65,6 +73,14 @@ class MainActivity : ComponentActivity() {
     private var expanded by mutableStateOf(false)
     private var queueOpen by mutableStateOf(false)
     private val songs = mutableStateListOf<Song>()
+    private val onlineSongs=mutableStateListOf<Song>()
+    private val remoteTracks=mutableStateMapOf<String,JamendoTrack>()
+    private var jamendoId by mutableStateOf("")
+    private var catalogStatus by mutableStateOf("")
+    private fun resolvedSong(item:MediaItem?):Song? {
+        if(item==null)return null
+        return songs.firstOrNull { it.videoId==item.mediaId } ?: onlineSongs.firstOrNull { it.videoId==item.mediaId } ?: Song(item.mediaId,item.mediaMetadata.title?.toString()?:"음악",item.mediaMetadata.artist?.toString()?:"",item.mediaMetadata.albumTitle?.toString())
+    }
     private var now by mutableStateOf<Song?>(null)
     private var playing by mutableStateOf(false)
     private var note by mutableStateOf("")
@@ -80,6 +96,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadSongs()
+        jamendoId=getSharedPreferences("catalog",MODE_PRIVATE).getString("client_id","") ?: ""
         favorites.addAll(getSharedPreferences("library", MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet())
         connection = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         connection.addListener({
@@ -87,12 +104,12 @@ class MainActivity : ComponentActivity() {
             try {
                 val c=connection.get()
                 player=c
-                now=songs.firstOrNull { it.videoId==c.currentMediaItem?.mediaId }
+                now=resolvedSong(c.currentMediaItem)
                 playing=c.isPlaying
                 c.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(value: Boolean) { playing = value }
                     override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
-                        now = songs.firstOrNull { it.videoId == item?.mediaId }
+                        now=resolvedSong(item)
                     }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) { note = "재생 실패: " + error.errorCodeName }
                 })
@@ -114,7 +131,7 @@ class MainActivity : ComponentActivity() {
             insets
         }
         setContentView(frame)
-        host.setContent { MaterialTheme(colorScheme = darkColorScheme()) { Screen() } }
+        host.setContent { MaterialTheme(colorScheme = darkColorScheme(primary=Color(0xffc8e4dd),onPrimary=Color(0xff17382f),background=Color(0xff111419),surface=Color(0xff181c23),surfaceVariant=Color(0xff282e39),onSurface=Color(0xffeef1f5))) { Screen() } }
         ViewCompat.requestApplyInsets(glassNav)
     }
     private fun readSong(uri: Uri): Song {
@@ -150,58 +167,170 @@ class MainActivity : ComponentActivity() {
         if (list.isEmpty()) return
         val c=player ?: run { note="재생 서비스 연결 중"; return }
         c.setMediaItems(list.map { MediaItem.Builder().setMediaId(it.videoId).setUri(Uri.parse(it.videoId))
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(it.title).setArtist(it.artist).setAlbumTitle(it.albumName).build()).build() },selected,0)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(it.title).setArtist(it.artist).setAlbumTitle(it.albumName).setArtworkUri(remoteTracks[it.videoId]?.image?.takeIf { url->url.isNotBlank() }?.let { url->Uri.parse(url) }).build()).build() },selected,0)
         c.prepare(); c.play()
     }
     @Composable private fun Screen() {
         var tab by remember { mutableIntStateOf(0) }
         var query by remember { mutableStateOf("") }
+        var requested by remember { mutableStateOf("") }
         var artistFilter by remember { mutableStateOf<String?>(null) }
         var sort by remember { mutableStateOf(LocalMusicSort.TITLE_ASC) }
         var favoriteOnly by remember { mutableStateOf(false) }
+        var source by remember { mutableIntStateOf(0) }
+        var settings by remember { mutableStateOf(false) }
+        var keyDraft by remember { mutableStateOf("") }
+        var loading by remember { mutableStateOf(false) }
+        var refresh by remember { mutableIntStateOf(0) }
         val full=expanded && now!=null
         SideEffect {
             glassNav.visibility=if(full) View.GONE else View.VISIBLE
             glassNav.onSelect={index->tab=index}
             glassNav.select(tab)
         }
-        if(full){ FullPlayer(); return }
-
-        val sorted = songs.toList().sortedForLibrary(sort)
-        val shown = when(tab) {
-            1 -> sorted.filter { it.matchesSearch(query) }
-            2 -> sorted.filter { (artistFilter == null || it.artist == artistFilter) && (!favoriteOnly || favorites.contains(it.videoId)) }
-            else -> sorted
+        LaunchedEffect(jamendoId,requested,refresh) {
+            onlineSongs.clear()
+            if(jamendoId.isBlank()){catalogStatus="온라인 음악을 연결하려면 Jamendo Client ID가 필요합니다.";loading=false;return@LaunchedEffect}
+            loading=true;catalogStatus="Jamendo 음악을 불러오는 중…"
+            try {
+                val found=withContext(Dispatchers.IO){ JamendoCatalog.tracks(jamendoId,requested) }
+                found.forEach { remoteTracks[it.song.videoId]=it }
+                onlineSongs.addAll(found.map{it.song})
+                catalogStatus=if(found.isEmpty())"검색 결과가 없습니다. 다른 검색어를 입력하세요." else "${found.size}곡 · Jamendo 공개 음원"
+            } catch(e:CancellationException){throw e}
+            catch(e:Exception){catalogStatus=e.message ?: "온라인 연결 실패"}
+            finally {loading=false}
         }
+        if(full){ FullPlayer(); return }
+        val local=songs.toList().sortedForLibrary(sort)
+        val filtered=local.filter { it.matchesSearch(query) }
+        val library=local.filter { (artistFilter==null || it.artist==artistFilter) && (!favoriteOnly || favorites.contains(it.videoId)) }
+        val active=now
+        val openSettings={keyDraft=jamendoId;settings=true}
+        val submit={requested=query.trim();refresh++}
+        val titles=listOf("홈","검색","보관함")
         Scaffold { inset ->
-            Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(top=inset.calculateTopPadding()).padding(horizontal=16.dp)) {
-                Text("OUR MUSIC",style=MaterialTheme.typography.headlineLarge)
-                Spacer(Modifier.height(12.dp))
-                if(tab==1) SearchField(query=query,onQueryChange={query=it},onSubmit={})
-                else if(tab==0) { Text("빠른 재생",style=MaterialTheme.typography.titleMedium); Row { Button(onClick={picker.launch(arrayOf("audio/*"))}) { Text("음악 가져오기") }; TextButton(onClick={playList(sorted.shuffled(),0)}) { Text("셔플") } } }
-                else { Row { TextButton(onClick={artistFilter=null;favoriteOnly=false}) { Text("모든 곡") }; TextButton(onClick={favoriteOnly=!favoriteOnly}) { Text(if(favoriteOnly)"♥ 좋아요" else "♡ 좋아요") }; TextButton(onClick={sort=if(sort==LocalMusicSort.TITLE_ASC) LocalMusicSort.DATE_ADDED else LocalMusicSort.TITLE_ASC}) { Text(if(sort==LocalMusicSort.TITLE_ASC)"제목순" else "최근순") }; TextButton(onClick={picker.launch(arrayOf("audio/*"))}) { Text("추가") } }; if(artistFilter!=null)Text(artistFilter!!) }
-                if(note.isNotEmpty())Text(note,color=MaterialTheme.colorScheme.error)
-                if(tab==2 && artistFilter==null) {
-                    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                        sorted.map { it.artist }.distinct().take(3).forEach { artist -> TextButton(onClick={artistFilter=artist}) { Text(artist,maxLines=1) } }
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xff202c32),Color(0xff12151a),Color(0xff111419))))) {
+                BoxWithConstraints(Modifier.fillMaxSize().padding(top=inset.calculateTopPadding()).padding(horizontal=16.dp)) {
+                    val wide=maxWidth>=720.dp
+                    Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(if(wide)24.dp else 0.dp)){
+                        if(wide){
+                            Column(Modifier.width(196.dp).fillMaxHeight().padding(top=16.dp,bottom=100.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                                Text("OUR MUSIC",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                                Text("음악을 나만의 방식으로",style=MaterialTheme.typography.bodySmall,color=Color(0xffa7b6b6))
+                                titles.forEachIndexed { i,t -> Surface(onClick={tab=i},shape=RoundedCornerShape(14.dp),color=if(i==tab)Color(0xff31434b) else Color(0x102f3940)){ Text(t,Modifier.fillMaxWidth().padding(14.dp),fontWeight=if(i==tab)FontWeight.Bold else FontWeight.Normal) } }
+                                HorizontalDivider(color=Color(0xff39444a))
+                                TextButton(onClick={picker.launch(arrayOf("audio/*"))}){Text("＋ 음악 가져오기")}
+                                TextButton(onClick=openSettings){Text("온라인 음원 설정")}
+                                Text("${local.size}곡 · 기기 음악",style=MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        LazyColumn(Modifier.weight(1f).fillMaxHeight(),contentPadding=PaddingValues(top=16.dp,bottom=if(active!=null)180.dp else 116.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                            item {
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                    Column(Modifier.weight(1f)){Text(titles[tab],style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold);Text(if(tab==0)"지금 듣고 싶은 음악" else if(tab==1)"곡, 앨범, 아티스트 찾기" else "내 음악 컬렉션",color=Color(0xffb6c4c8),style=MaterialTheme.typography.bodyMedium)}
+                                    TextButton(onClick=openSettings){Text("설정")}
+                                }
+                            }
+                            if(tab==0){
+                                item {
+                                    Surface(shape=RoundedCornerShape(24.dp),color=Color.Transparent){
+                                        Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xff31555a),Color(0xff253847),Color(0xff272b39)))).padding(22.dp)){
+                                            Text("YOUR MUSIC",color=Color(0xffbfe2d6),style=MaterialTheme.typography.labelLarge)
+                                            Text("오늘의 플레이리스트",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+                                            Text(if(local.isEmpty())"음악을 가져오거나 온라인 음원 서비스를 연결하세요." else "내 보관함에서 바로 음악을 재생하세요.",Modifier.padding(top=8.dp),color=Color(0xffd3dce0))
+                                            Row(Modifier.padding(top=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                                Button(onClick={picker.launch(arrayOf("audio/*"))}){Text("음악 가져오기")}
+                                                OutlinedButton(onClick={if(local.isNotEmpty())playList(local.shuffled(),0) else {tab=1;source=1}}){Text(if(local.isNotEmpty())"셔플 재생" else "음악 탐색")}
+                                            }
+                                        }
+                                    }
+                                }
+                                item { Text("빠른 재생",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold) }
+                                item {
+                                    LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                                        if(local.isEmpty()){
+                                            item{ActionTile("＋","파일 추가","기기 음악"){picker.launch(arrayOf("audio/*"))}}
+                                            item{ActionTile("⌕","온라인 검색","Jamendo"){tab=1;source=1}}
+                                            item{ActionTile("♡","좋아요","보관함"){tab=2;favoriteOnly=true}}
+                                        }else items(local.take(12),key={it.videoId}){song->ActionTile("♫",song.title,song.artist){playList(local,local.indexOf(song))}}
+                                    }
+                                }
+                                item { Row(verticalAlignment=Alignment.CenterVertically){Text("새로운 음악",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);TextButton(onClick={tab=1;source=1}){Text("더 보기")}} }
+                                if(jamendoId.isBlank())item { EmptyCard("온라인 음악 연결","정식 공개 음원 서비스 Jamendo에서 음악을 검색하고 재생합니다.","연결 설정",openSettings) }
+                                else if(onlineSongs.isEmpty())item { Text(catalogStatus);if(loading)LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                                else items(onlineSongs.take(12),key={it.videoId}){song->SongRow(song){playList(onlineSongs.toList(),onlineSongs.indexOf(song))}}
+                            }
+                            if(tab==1){
+                                item {SearchField(query=query,onQueryChange={query=it},onSubmit=submit)}
+                                item {Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=source==0,onClick={source=0},label={Text("기기 음악")});FilterChip(selected=source==1,onClick={source=1;submit()},label={Text("온라인 · Jamendo")})}}
+                                if(source==0){
+                                    if(filtered.isEmpty())item {EmptyCard(if(query.isBlank())"보관함이 비어 있어요" else "일치하는 기기 음악 없음","기기에 저장된 곡만 검색합니다.","음악 추가",{picker.launch(arrayOf("audio/*"))})}
+                                    else items(filtered,key={it.videoId}){song->SongRow(song){playList(filtered,filtered.indexOf(song))}}
+                                } else {
+                                    item{Row(verticalAlignment=Alignment.CenterVertically){Text(catalogStatus,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);TextButton(onClick=openSettings){Text("연결 설정")}};if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())}
+                                    items(onlineSongs,key={it.videoId}){song->SongRow(song){playList(onlineSongs.toList(),onlineSongs.indexOf(song))}}
+                                    item{Text("Jamendo는 독립 아티스트 중심 서비스입니다. 유명 K-POP 음원은 수록되지 않을 수 있습니다.",color=Color(0xffaebac0),style=MaterialTheme.typography.bodySmall)}
+                                }
+                            }
+                            if(tab==2){
+                                item{Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=!favoriteOnly&&artistFilter==null,onClick={favoriteOnly=false;artistFilter=null},label={Text("모든 곡")});FilterChip(selected=favoriteOnly,onClick={favoriteOnly=!favoriteOnly},label={Text("좋아요")});FilterChip(selected=sort==LocalMusicSort.DATE_ADDED,onClick={sort=if(sort==LocalMusicSort.TITLE_ASC)LocalMusicSort.DATE_ADDED else LocalMusicSort.TITLE_ASC},label={Text("최근순")});TextButton(onClick={picker.launch(arrayOf("audio/*"))}){Text("＋ 추가")}}}
+                                item {LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){items(local.map{it.artist}.distinct()){artist->FilterChip(selected=artistFilter==artist,onClick={artistFilter=if(artistFilter==artist)null else artist},label={Text(artist,maxLines=1)})}}}
+                                if(library.isEmpty())item{EmptyCard("표시할 음악이 없어요","음악 파일을 추가하면 이곳에 곡과 아티스트가 표시됩니다.","파일 가져오기",{picker.launch(arrayOf("audio/*"))})}
+                                else items(library,key={it.videoId}){song->SongRow(song){playList(library,library.indexOf(song))}}
+                            }
+                            if(note.isNotEmpty())item{Text(note,color=MaterialTheme.colorScheme.error)}
+                        }
+                        if(wide && active!=null){
+                            Column(Modifier.width(240.dp).padding(top=26.dp,bottom=170.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                                Text("지금 재생 중",style=MaterialTheme.typography.titleLarge)
+                                Surface(onClick={expanded=true},shape=RoundedCornerShape(20.dp),color=Color(0xff26343d)){
+                                    Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally){TrackArt(active,Modifier.fillMaxWidth().aspectRatio(1f));Text(active.title,Modifier.padding(top=10.dp),maxLines=2,fontWeight=FontWeight.Bold);Text(active.artist,color=Color(0xffb7c8ce),maxLines=1);Button(onClick={expanded=true}){Text("플레이어 열기")}}
+                                }
+                            }
+                        }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                LazyColumn(contentPadding=PaddingValues(bottom=if(now!=null)180.dp else 110.dp)) {
-                    items(shown,key={it.videoId}) { song ->
-                        ListItem(headlineContent={Text(song.title)},supportingContent={Text(song.artist+" · "+(song.albumName ?: ""))},trailingContent={TextButton(onClick={toggleFavorite(song)}){Text(if(favorites.contains(song.videoId))"♥" else "♡")}},modifier=Modifier.clickable{playList(shown,shown.indexOf(song))})
+                active?.let { song ->
+                    Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom=86.dp,start=16.dp,end=16.dp).widthIn(max=600.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xeb303d45)).padding(12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        TrackArt(song,Modifier.size(44.dp))
+                        Column(Modifier.weight(1f).clickable{expanded=true}){Text(song.title,maxLines=1,overflow=TextOverflow.Ellipsis);Text(song.artist,style=MaterialTheme.typography.bodySmall,maxLines=1)}
+                        TextButton(onClick={player?.seekToPreviousMediaItem()}){Text("⏮")}
+                        TextButton(onClick={player?.let{if(it.isPlaying)it.pause() else it.play()}}){Text(if(playing)"Ⅱ" else "▶")}
+                        TextButton(onClick={player?.seekToNextMediaItem()}){Text("⏭")}
                     }
                 }
             }
-                now?.let { song ->
-                    Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom=86.dp,start=16.dp,end=16.dp).widthIn(max=440.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xe62b2a33)).padding(12.dp),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).clickable{expanded=true}) { Text(song.title,maxLines=1); Text(song.artist,style=MaterialTheme.typography.bodySmall,maxLines=1) }
-                        TextButton(onClick={player?.seekToPreviousMediaItem()}) { Text("⏮") }
-                        TextButton(onClick={player?.let{if(it.isPlaying)it.pause() else it.play()}}) { Text(if(playing)"Ⅱ" else "▶") }
-                        TextButton(onClick={player?.seekToNextMediaItem()}) { Text("⏭") }
-                    }
-                }
+        }
+        if(settings)AlertDialog(onDismissRequest={settings=false},title={Text("온라인 음원 · Jamendo")},text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+            Text("비상업적 이용에 허용된 공식 API를 사용합니다. 개발자 페이지에서 발급받은 Client ID만 입력하세요.")
+            OutlinedTextField(value=keyDraft,onValueChange={keyDraft=it},label={Text("Client ID")},singleLine=true)
+            TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://developer.jamendo.com/")))}}){Text("Jamendo 개발자 페이지")}
+        }},confirmButton={TextButton(onClick={jamendoId=keyDraft.trim();getSharedPreferences("catalog",MODE_PRIVATE).edit().putString("client_id",jamendoId).apply();refresh++;settings=false}){Text("저장")}},dismissButton={TextButton(onClick={settings=false}){Text("취소")}})
+    }
+    @Composable private fun ActionTile(icon:String,title:String,sub:String,onClick:()->Unit){
+        Surface(onClick=onClick,modifier=Modifier.width(158.dp),shape=RoundedCornerShape(18.dp),color=Color(0xff26313b),border=BorderStroke(1.dp,Color(0xff394650))){
+            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(icon,style=MaterialTheme.typography.headlineLarge,color=Color(0xffbce4da));Text(title,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(sub,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis,color=Color(0xffb0bfc6))}
+        }
+    }
+    @Composable private fun EmptyCard(title:String,body:String,action:String,onClick:()->Unit){
+        Surface(shape=RoundedCornerShape(20.dp),color=Color(0xff232c34)){Column(Modifier.fillMaxWidth().padding(22.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(title,style=MaterialTheme.typography.titleLarge);Text(body,color=Color(0xffb7c6ce));OutlinedButton(onClick=onClick){Text(action)}}}
+    }
+    @Composable private fun TrackArt(song:Song,modifier:Modifier){
+        val url=remoteTracks[song.videoId]?.image
+        Box(modifier.clip(RoundedCornerShape(10.dp)).background(Brush.linearGradient(listOf(Color(0xff42645f),Color(0xff293547)))),contentAlignment=Alignment.Center){
+            if(!url.isNullOrBlank())AsyncImage(model=url,contentDescription="앨범 아트",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop) else Text("♫",color=Color(0xffd1e9e2))
+        }
+    }
+    @Composable private fun SongRow(song:Song,onClick:()->Unit){
+        val remote=remoteTracks[song.videoId]
+        Surface(onClick=onClick,shape=RoundedCornerShape(14.dp),color=Color(0x99232b33)){
+            Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                TrackArt(song,Modifier.size(54.dp))
+                Column(Modifier.weight(1f)){Text(song.title,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis);Text(song.artist,style=MaterialTheme.typography.bodySmall,color=Color(0xffb7c6ce),maxLines=1);if(remote!=null)Text("Jamendo · "+remote.license,style=MaterialTheme.typography.labelSmall,color=Color(0xffa1b8b8),maxLines=1)}
+                if(remote==null)TextButton(onClick={if(song.videoId.startsWith("content://"))toggleFavorite(song) else remoteTracks[song.videoId]?.let{track->runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(track.page)))}}}){Text(if(song.videoId.startsWith("content://"))if(favorites.contains(song.videoId))"♥" else "♡" else "출처")}
+                else TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(remote.page)))}}){Text("출처")}
+                Text("▶",color=Color(0xffcae3db))
             }
         }
     }
@@ -220,6 +349,7 @@ class MainActivity : ComponentActivity() {
         var speed by remember { mutableFloatStateOf(c.playbackParameters.speed) }
         var volume by remember { mutableFloatStateOf(c.volume) }
         val cover by produceState<Bitmap?>(null,song.videoId){
+            if(!song.videoId.startsWith("content://")){value=null;return@produceState}
             value=withContext(Dispatchers.IO){
                 try{
                     val reader=MediaMetadataRetriever()
@@ -240,6 +370,7 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.widthIn(max=420.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(22.dp)).background(Color(0xff34323e)),contentAlignment=Alignment.Center){
                 val image=cover
                 if(image!=null)Image(image.asImageBitmap(),contentDescription="앨범 아트",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+                else if(remoteTracks[song.videoId]?.image?.isNotBlank()==true)AsyncImage(model=remoteTracks[song.videoId]?.image,contentDescription="앨범 아트",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
                 else Text("♫",style=MaterialTheme.typography.displayLarge)
             }
             Spacer(Modifier.height(24.dp));Text(song.title,style=MaterialTheme.typography.headlineSmall);Text(song.artist,style=MaterialTheme.typography.bodyLarge)

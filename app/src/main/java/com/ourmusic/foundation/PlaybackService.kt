@@ -2,6 +2,10 @@ package com.ourmusic.foundation
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
+import androidx.media3.common.MediaItem
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
@@ -16,7 +20,15 @@ class PlaybackService : MediaSessionService() {
         player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
         player.setHandleAudioBecomingNoisy(true)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        session = MediaSession.Builder(this, player).setSessionActivity(open).build()
+        session = MediaSession.Builder(this, player).setSessionActivity(open).setCallback(object:MediaSession.Callback {
+            override fun onAddMediaItems(mediaSession:MediaSession,controller:MediaSession.ControllerInfo,mediaItems:List<MediaItem>):ListenableFuture<List<MediaItem>> {
+                val valid=mediaItems.mapNotNull { item ->
+                    val id=item.mediaId
+                    if(id.startsWith("content://") || JamendoCatalog.isStream(id))item.buildUpon().setUri(Uri.parse(id)).build() else null
+                }
+                return Futures.immediateFuture(valid)
+            }
+        }).build()
     }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
     override fun onDestroy() {

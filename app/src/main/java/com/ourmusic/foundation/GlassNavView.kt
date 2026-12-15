@@ -172,13 +172,13 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         pen.style=Paint.Style.FILL;pen.shader=null;pen.color=0x26000000
         c.save();c.translate(0f,dp(3f));c.drawPath(gel,pen);c.restore()
         drawRefraction(c,lift)
-        pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(0x44ffffff,0x0cffffff,0x0bffffff,0x31ffffff),floatArrayOf(0f,.29f,.69f,1f),Shader.TileMode.CLAMP)
+        pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(0x70ffffff,0x17ffffff,0x12ffffff,0x53ffffff),floatArrayOf(0f,.29f,.69f,1f),Shader.TileMode.CLAMP)
         c.drawPath(gel,pen)
         val saved=c.save();c.clipPath(gel)
         pen.shader=RadialGradient(l+round*.6f,top+dp(1f),max(dp(20f),bounds.width()*.64f),intArrayOf(0x65ffffff,0x1bffffff,0x00ffffff),floatArrayOf(0f,.25f,1f),Shader.TileMode.CLAMP)
         c.drawRect(bounds,pen);c.restoreToCount(saved)
         pen.style=Paint.Style.STROKE;pen.strokeWidth=max(1f,dp(1f))
-        pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(0xaaffffff.toInt(),0x36ffffff,0x12ffffff,0x77ffffff),floatArrayOf(0f,.25f,.68f,1f),Shader.TileMode.CLAMP)
+        pen.shader=LinearGradient(l,top,r,bottom,intArrayOf(0xd0ffffff.toInt(),0x58ffffff,0x22ffffff,0xa0ffffff.toInt()),floatArrayOf(0f,.25f,.68f,1f),Shader.TileMode.CLAMP)
         c.drawPath(gel,pen);pen.shader=null;pen.style=Paint.Style.FILL
         if(isShown&&windowVisibility==View.VISIBLE){
             if(dragging||motion?.isRunning==true)postInvalidateOnAnimation()
