@@ -9,12 +9,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProviderSettings(
     context:Context,store:ProviderStore,registry:ProviderRegistry,tidalAccount:TidalAccountManager,onTidalConnect:(String)->Unit,
-    onImport:()->Unit,onConf:()->Unit,onZip:()->Unit,onDismiss:()->Unit,onMusic:()->Unit,onExternal:(String)->Unit
+    importMessage:String,importError:Boolean,onImport:()->Unit,onConf:()->Unit,onZip:()->Unit,onDismiss:()->Unit,onMusic:()->Unit,onExternal:(String)->Unit
 ) {
     var selected by remember(store.config) { mutableStateOf(store.config.provider) }
     var enabled by remember(store.config) { mutableStateOf(store.config.enabled) }
@@ -27,6 +29,7 @@ fun ProviderSettings(
     val gains=remember { mutableStateListOf<Float>().apply { (0..4).forEach { add(audioPrefs.getInt("eq_b"+it,0).toFloat()) } } }
     var reverb by remember { mutableStateOf(audioPrefs.getString("reverb","OFF").orEmpty()) }
     var reverbLevel by remember { mutableFloatStateOf(audioPrefs.getFloat("reverb_level",.25f)) }
+    var networkStatus by remember { mutableStateOf("") }
     var diagnostics by remember { mutableStateOf<List<String>>(emptyList()) }
     fun save():Boolean {
         return try {
@@ -72,6 +75,21 @@ fun ProviderSettings(
             HorizontalDivider()
             TidalAccountPanel(context,tidalAccount,onTidalConnect,onOfficialQobuz={onExternal(registry.module(SourceProvider.QOBUZ).openHome())})
             HorizontalDivider()
+            Text("인터넷 연결",style=MaterialTheme.typography.titleMedium)
+            Text("일반 인터넷을 사용합니다. 설정 파일을 가져오지 않아도 됩니다.",style=MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick={
+                networkStatus=try{
+                    val cm=context.getSystemService(ConnectivityManager::class.java)
+                    val caps=cm?.let { it.getNetworkCapabilities(it.activeNetwork) }
+                    when {
+                        caps==null -> "네트워크에 연결되어 있지 않습니다."
+                        !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> "인터넷 사용이 가능한 네트워크가 아닙니다."
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) -> "인터넷 연결 확인됨 · 서비스 자체 연결 여부는 별도입니다."
+                        else -> "네트워크 연결됨 · 인터넷 접속은 확인되지 않았습니다."
+                    }
+                }catch(_:Exception){"연결 상태 확인에 실패했습니다."}
+            }){Text("인터넷 연결 확인")}
+            if(networkStatus.isNotBlank())Text(networkStatus,style=MaterialTheme.typography.bodySmall)
             Text("연결 시간 제한 · "+timeout.toInt()+"초")
             Slider(value=timeout,onValueChange={timeout=it},valueRange=3f..30f,steps=26)
             Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
@@ -82,8 +100,9 @@ fun ProviderSettings(
             }
             HorizontalDivider()
             Text("모듈 설정 파일",style=MaterialTheme.typography.titleMedium)
-            Text("CONF/ZIP은 등록된 공식 서비스 ID, 순서 및 연결 설정만 포함합니다. API 키·외부 실행 코드·스트림 URL은 포함하지 않습니다.",style=MaterialTheme.typography.bodySmall)
-            TextButton(onClick=onImport){Text("CONF / ZIP 가져오기")}
+            Text("아워뮤직에서 내보낸 CONF, CONF.TXT, ZIP을 지원합니다. VPN 설정은 지원하지 않습니다. 파일 확장자가 아닌 내용으로 형식을 확인합니다.",style=MaterialTheme.typography.bodySmall)
+            TextButton(onClick=onImport){Text("CONF / TXT / ZIP 가져오기")}
+            if(importMessage.isNotBlank())Text(importMessage,color=if(importError)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
                 TextButton(onClick={if(save())onConf()}){Text("CONF 내보내기")}
                 TextButton(onClick={if(save())onZip()}){Text("ZIP 내보내기")}

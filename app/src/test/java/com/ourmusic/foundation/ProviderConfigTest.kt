@@ -16,6 +16,25 @@ class ProviderConfigTest {
         val out=ByteArrayOutputStream();ProviderConfigCodec.encode(config,out,true)
         assertEquals(config,ProviderConfigCodec.decode(out.toByteArray().inputStream()))
     }
+    @Test fun readsBomAndCrLfText(){
+        assertEquals(ProviderConfig(),ProviderConfigCodec.decode("\uFEFFschema=2\r\nprovider=YOUTUBE\r\n".byteInputStream()))
+    }
+    @Test fun supportsOwnTxtInZip(){
+        val out=ByteArrayOutputStream()
+        ZipOutputStream(out).use{zip->zip.putNextEntry(ZipEntry("provider.conf.txt"));zip.write("schema=2".toByteArray());zip.closeEntry()}
+        assertEquals(ProviderConfig(),ProviderConfigCodec.decode(out.toByteArray().inputStream()))
+    }
+    @Test fun rejectsVpnWithoutExposingContents(){
+        val result=runCatching { ProviderConfigCodec.decode("[Interface]\nPrivateKey=REDACTED_TEST_VALUE\n[Peer]".byteInputStream()) }
+        val message=result.exceptionOrNull()?.message.orEmpty()
+        assertTrue(message.contains("WireGuard"))
+        assertFalse(message.contains("REDACTED_TEST_VALUE"))
+    }
+    @Test fun rejectsUnknownProviderWithoutExposingContents(){
+        val result=runCatching { ProviderConfigCodec.decode("schema=2\nprovider=REDACTED_TEST_VALUE".byteInputStream()) }
+        assertNotNull(result.exceptionOrNull())
+        assertFalse(result.exceptionOrNull()?.message.orEmpty().contains("REDACTED_TEST_VALUE"))
+    }
     @Test fun displayOrderPrefersDesignatedServices(){
         assertEquals(listOf(SourceProvider.QOBUZ,SourceProvider.TIDAL,SourceProvider.YOUTUBE),config.displayOrder())
         assertEquals(config.enabled,config.copy(qualityFirst=false).displayOrder())

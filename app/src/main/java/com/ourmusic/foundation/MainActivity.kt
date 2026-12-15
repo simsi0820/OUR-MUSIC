@@ -106,11 +106,19 @@ class MainActivity : ComponentActivity() {
         val login=tidalAccount.begin(clientId) ?: return
         try{tidalLogin.launch(login)}catch(_:Exception){tidalAccount.launchFailed()}
     }
+    private var configMessage by mutableStateOf("")
+    private var configError by mutableStateOf(false)
     private val networkPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
         if(uri!=null)try {
             val c=contentResolver.openInputStream(uri)?.use { ProviderConfigCodec.decode(it) } ?: error("파일을 열 수 없습니다.")
-            providers.save(c);note="공급자 설정 가져오기 완료"
-        } catch(e:Exception){note="가져오기 실패: "+(e.message ?: "설정 형식 오류")}
+            providers.save(c)
+            configError=false;configMessage="공급자 설정 가져오기 완료"
+            note=configMessage
+        } catch(e:Exception){
+            configError=true
+            configMessage="가져오기 실패: "+(if(e is IllegalArgumentException)e.message ?: "설정 형식 오류" else "파일을 읽을 수 없습니다. 손상 여부와 접근 권한을 확인하세요.")
+            note=configMessage
+        }
     }
     private val confExport=registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){ uri -> exportConfig(uri,false) }
     private val zipExport=registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")){ uri -> exportConfig(uri,true) }
@@ -440,7 +448,7 @@ class MainActivity : ComponentActivity() {
 
             }
         }
-        if(settings)ProviderSettings(this,providers,registry,tidalAccount,::startTidalLogin,onImport={networkPicker.launch(arrayOf("*/*"))},onConf={confExport.launch("provider.conf")},onZip={zipExport.launch("OUR-MUSIC-provider.zip")},onDismiss={settings=false},onMusic={openOfficial("https://music.youtube.com/")},onExternal={url->openOfficial(url)})
+        if(settings)ProviderSettings(this,providers,registry,tidalAccount,::startTidalLogin,importMessage=configMessage,importError=configError,onImport={configMessage="";configError=false;networkPicker.launch(arrayOf("*/*"))},onConf={confExport.launch("provider.conf")},onZip={zipExport.launch("OUR-MUSIC-provider.zip")},onDismiss={settings=false},onMusic={openOfficial("https://music.youtube.com/")},onExternal={url->openOfficial(url)})
     }
     @Composable private fun ActionTile(icon:String,title:String,sub:String,onClick:()->Unit){
         Surface(onClick=onClick,modifier=Modifier.width(158.dp),shape=RoundedCornerShape(18.dp),color=Color(0xff1c2026),border=BorderStroke(1.dp,Color(0xff2a3038))){

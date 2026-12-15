@@ -46,23 +46,38 @@ object ProviderConfigCodec {
         val bytes = readLimited(input, LIMIT)
         val data = if (bytes.size >= 2 && bytes[0] == 80.toByte() && bytes[1] == 75.toByte()) {
             ZipInputStream(bytes.inputStream()).use { zip ->
-                val entry = zip.nextEntry ?: error("비어 있는 ZIP")
-                require(!entry.isDirectory && entry.name == "provider.conf") { "provider.conf가 필요합니다." }
+                val entry = requireNotNull(zip.nextEntry) { "비어 있거나 손상된 ZIP 파일입니다." }
+                require(!entry.isDirectory && entry.name in setOf("provider.conf", "provider.conf.txt")) { "ZIP에는 아워뮤직의 provider.conf 또는 provider.conf.txt가 필요합니다." }
                 val result = readLimited(zip, LIMIT)
                 zip.closeEntry()
-                require(zip.nextEntry == null) { "ZIP에는 provider.conf만 포함할 수 있습니다." }
+                require(zip.nextEntry == null) { "ZIP에는 아워뮤직 설정 파일 하나만 포함할 수 있습니다." }
                 result
             }
         } else bytes
-        val p = Properties().apply { load(data.inputStream()) }
-        require(p.getProperty("schema") == "2") { "지원하지 않는 설정 형식" }
+        val raw = data.toString(Charsets.UTF_8).removePrefix("\uFEFF")
+        require(raw.isNotBlank()) { "비어 있는 설정 파일입니다." }
+        // Detect unsupported VPN profiles only to reject them with a clear message.
+        require(raw.lineSequence().none { line ->
+            val header = line.trim()
+            header.equals("[Interface]", ignoreCase = true) || header.equals("[Peer]", ignoreCase = true)
+        }) { "WireGuard VPN 설정 파일입니다. 아워뮤직 공급자 설정과 다른 형식이며 이 앱에서는 연결할 수 없습니다." }
+        val p = Properties()
+        try {
+            p.load(raw.reader())
+        } catch (_: IllegalArgumentException) {
+            throw IllegalArgumentException("잘못된 설정 파일입니다.")
+        }
+        require(p.getProperty("schema") == "2") { "아워뮤직 설정 형식(schema=2)이 아닙니다. 설정에서 내보낸 CONF/ZIP을 선택하세요." }
         require(p.stringPropertyNames().all { it in setOf("schema","provider","enabled","qualityFirst","timeoutMs","retries") }) { "지원하지 않는 설정 항목" }
+        fun source(value: String): SourceProvider =
+            requireNotNull(SourceProvider.entries.find { it.name == value.trim() }) { "지원하지 않는 음원 공급자입니다." }
+        val quality = requireNotNull(p.getProperty("qualityFirst", "true").trim().toBooleanStrictOrNull()) { "음질 우선 설정값이 잘못되었습니다." }
+        val timeout = requireNotNull(p.getProperty("timeoutMs", "10000").trim().toIntOrNull()) { "연결 시간 설정값이 잘못되었습니다." }
+        val retries = requireNotNull(p.getProperty("retries", "1").trim().toIntOrNull()) { "재시도 설정값이 잘못되었습니다." }
         return ProviderConfig(
-            SourceProvider.valueOf(p.getProperty("provider", "YOUTUBE")),
-            p.getProperty("enabled","YOUTUBE").split(",").map{SourceProvider.valueOf(it)},
-            p.getProperty("qualityFirst","true").toBooleanStrict(),
-            p.getProperty("timeoutMs", "10000").toInt(),
-            p.getProperty("retries", "1").toInt()
+            source(p.getProperty("provider", "YOUTUBE")),
+            p.getProperty("enabled", "YOUTUBE").split(",").map(::source),
+            quality, timeout, retries
         ).validated()
     }
     fun encode(config: ProviderConfig, output: OutputStream, zipped: Boolean) {
