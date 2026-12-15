@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
     namespace = "com.ourmusic.foundation"
     compileSdk = 35
-    defaultConfig { applicationId = "com.ourmusic.foundation"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "2.2-foundation" }
+    defaultConfig { applicationId = "com.ourmusic.foundation"; minSdk = 26; targetSdk = 35; versionCode = 2; versionName = "2.3-foundation" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
@@ -15,4 +15,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-session:1.5.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }
