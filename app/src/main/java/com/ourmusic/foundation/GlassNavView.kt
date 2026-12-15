@@ -226,7 +226,10 @@ class GlassNavView(context: Context) : LinearLayout(context) {
 /** Small monochrome vector glyphs, drawn at device density. */
 internal class GlassIcon(context:Context,private val kind:String,private val tint:Int,size:Float=22f):android.graphics.drawable.Drawable(){
     private val p=Paint(Paint.ANTI_ALIAS_FLAG)
-    init{val n=(size*context.resources.displayMetrics.density+.5f).toInt();setBounds(0,0,n,n)}
+    private val intrinsic=(size*context.resources.displayMetrics.density+.5f).toInt()
+    init{setBounds(0,0,intrinsic,intrinsic)}
+    override fun getIntrinsicWidth()=intrinsic
+    override fun getIntrinsicHeight()=intrinsic
     override fun draw(c:Canvas){
         val saved=c.save();c.translate(bounds.left.toFloat(),bounds.top.toFloat());c.scale(bounds.width()/24f,bounds.height()/24f)
         p.color=tint;p.strokeWidth=1.65f;p.strokeCap=Paint.Cap.ROUND;p.strokeJoin=Paint.Join.ROUND;p.style=Paint.Style.STROKE
