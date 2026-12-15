@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V2.0 Alpha 14 signed release APK
+name: Build OUR MUSIC V2.0 Alpha 15 install compatibility release
 on:
   push:
     paths:
@@ -2335,6 +2335,25 @@ jobs:
           p.write_text(s.replace(old,"versionCode 130; versionName '2.0-alpha14'",1))
           p=root/"wear/build.gradle";s=p.read_text();p.write_text(s.replace(old,"versionCode 130; versionName '2.0-alpha14'",1))
           PY
+      - name: Apply installation compatibility packaging
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root=Path("source/OUR-MUSIC")
+          p=root/"app/build.gradle";s=p.read_text()
+          old="versionCode 130; versionName '2.0-alpha14'"
+          assert s.count(old)==1,old
+          p.write_text(s.replace(old,"versionCode 131; versionName '2.0-alpha15'",1)+"\nandroid { packaging { jniLibs { useLegacyPackaging = true } } }\n")
+          p=root/"wear/build.gradle";s=p.read_text();p.write_text(s.replace(old,"versionCode 131; versionName '2.0-alpha15'",1))
+          p=root/"app/src/main/java/com/ourmusic/player/MainActivity.java";s=p.read_text()
+          p.write_text(s.replace("OUR MUSIC · V2.0 Alpha 14","OUR MUSIC · V2.0 Alpha 15",1))
+          p=root/"app/src/main/AndroidManifest.xml"
+          ET.register_namespace("android","http://schemas.android.com/apk/res/android")
+          tree=ET.parse(p);app=tree.getroot().find("application")
+          app.attrib.pop("{http://schemas.android.com/apk/res/android}extractNativeLibs",None)
+          tree.write(p,encoding="utf-8",xml_declaration=True)
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease :wear:assembleRelease --no-daemon --stacktrace
@@ -2355,27 +2374,42 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -P 16 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha14.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha14.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --v2-signing-enabled true --v3-signing-enabled true --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha15.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha15.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -P 16 4 output/OUR-MUSIC-V2.0-alpha14.apk
+          "$tools/zipalign" -c -P 16 4 output/OUR-MUSIC-V2.0-alpha15.apk
           "$tools/zipalign" -f -P 16 4 source/OUR-MUSIC/wear/build/outputs/apk/release/wear-release-unsigned.apk "$RUNNER_TEMP/wear-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-Wear-alpha14.apk "$RUNNER_TEMP/wear-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-Wear-alpha14.apk | tee "$RUNNER_TEMP/wear-certs.txt"
+          "$tools/apksigner" sign --v2-signing-enabled true --v3-signing-enabled true --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-Wear-alpha15.apk "$RUNNER_TEMP/wear-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-Wear-alpha15.apk | tee "$RUNNER_TEMP/wear-certs.txt"
           watch_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/wear-certs.txt")"
           [[ "${watch_cert,,}" == "${EXPECTED_SHA256,,}" ]] || { echo "Wear certificate mismatch"; exit 1; }
-          "$tools/zipalign" -c -P 16 4 output/OUR-MUSIC-Wear-alpha14.apk
+          "$tools/zipalign" -c -P 16 4 output/OUR-MUSIC-Wear-alpha15.apk
+      - name: Verify final phone APK package structure
+        run: |
+          set -euo pipefail
+          apk=output/OUR-MUSIC-V2.0-alpha15.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          unzip -tq "$apk"
+          "$tools/aapt" dump badging "$apk" | tee output/package-info.txt
+          "$tools/apksigner" verify --verbose "$apk" | tee output/signature-info.txt
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' output/signature-info.txt
+          grep -q 'versionCode=.131.' output/package-info.txt
+          sha256sum "$apk" | tee output/APK-SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V2.0-alpha14-APK
-          path: output/OUR-MUSIC-V2.0-alpha14.apk
+          name: OUR-MUSIC-V2.0-alpha15-APK
+          path: |
+            output/OUR-MUSIC-V2.0-alpha15.apk
+            output/package-info.txt
+            output/signature-info.txt
+            output/APK-SHA256.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-Wear-alpha14-APK
-          path: output/OUR-MUSIC-Wear-alpha14.apk
+          name: OUR-MUSIC-Wear-alpha15-APK
+          path: output/OUR-MUSIC-Wear-alpha15.apk
           if-no-files-found: error
