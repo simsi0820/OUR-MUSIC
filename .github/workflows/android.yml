@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V2.0 Alpha 11 signed release APK
+name: Build OUR MUSIC V2.0 Alpha 12 signed release APK
 on:
   push:
     paths:
@@ -2263,6 +2263,53 @@ jobs:
           (root/"wear/build.gradle").write_text("plugins { id 'com.android.application' }\nandroid { namespace 'com.ourmusic.wear'; compileSdk 35\n defaultConfig { applicationId '"+appid+"'; minSdk 26; targetSdk 35; versionCode 127; versionName '2.0-alpha11' }\n compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }\n}\ndependencies { implementation 'com.google.android.gms:play-services-wearable:19.0.0' }\n")
           p=root/"settings.gradle";s=p.read_text();p.write_text(s+"\ninclude ':wear'\n")
           PY
+      - name: Integrate official YouTube Music links
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC");base=root/"app/src/main/java/com/ourmusic/player"
+          p=base/"MainActivity.java";s=p.read_text()
+          def edit(old,new):
+              global s
+              assert s.count(old)==1,old
+              s=s.replace(old,new,1)
+          edit("private void openMusic(YouTubeCatalog.Item item)",r'''private void openOfficialMusic(String videoId,String searchTerm){
+                  if(adFreeOnly||sources().getBoolean("native_only",false)){
+                      toast("네이티브 전용 또는 광고 없는 음원 설정을 해제하세요.");return;
+                  }
+                  android.net.Uri.Builder uri=new android.net.Uri.Builder().scheme("https").authority("music.youtube.com");
+                  if(videoId!=null&&videoId.matches("[A-Za-z0-9_-]{11}")){
+                      uri.appendPath("watch").appendQueryParameter("v",videoId);
+                  }else if(searchTerm!=null&&!searchTerm.trim().isEmpty()){
+                      uri.appendPath("search").appendQueryParameter("q",searchTerm.trim());
+                  }
+                  android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_VIEW,uri.build());
+                  intent.setPackage("com.google.android.apps.youtube.music");
+                  try{startActivity(intent);}
+                  catch(android.content.ActivityNotFoundException|SecurityException e){
+                      intent.setPackage(null);
+                      try{startActivity(intent);}
+                      catch(android.content.ActivityNotFoundException|SecurityException unavailable){toast("YouTube Music 또는 브라우저를 설치하세요.");return;}
+                  }
+                  if(controller!=null)controller.pause();
+              }
+              private void openMusic(YouTubeCatalog.Item item)''')
+          edit('page.addView(button("음악 검색",()->{query=input.getText().toString().trim();searchMusic();}));',
+               'page.addView(button("음악 검색",()->{query=input.getText().toString().trim();searchMusic();}));gap(page,6);page.addView(button("YouTube Music 공식 검색 · API 키 불필요",()->openOfficialMusic(null,input.getText().toString())));')
+          edit('gap(content,6);content.addView(button("YouTube 공식 영상 보기",()->{dialog.dismiss();officialVideo(item);}));',
+               'gap(content,6);content.addView(button("YouTube Music에서 재생",()->{dialog.dismiss();openOfficialMusic(item.id,null);}));gap(content,6);content.addView(button("YouTube 공식 영상 보기",()->{dialog.dismiss();officialVideo(item);}));')
+          edit('showAudioPreview(item);','if(!adFreeOnly&&!sources().getBoolean("native_only",false)&&sources().getBoolean("yt_music_first",false)){openOfficialMusic(item.id,null);return;}showAudioPreview(item);')
+          edit('sourceRow(routing,"YouTube Music","공식 앱 또는 웹에서 직접 이용합니다. 기본 곡 재생은 앱 내부에 유지됩니다.","열기 ›",()->open("https://music.youtube.com/"));',
+               'sourceRow(routing,"YouTube Music","공식 앱 또는 브라우저에서 본인 계정으로 로그인하고 재생합니다.","열기 ›",()->{dialog.dismiss();openOfficialMusic(null,null);});sourceToggle(routing,"YouTube Music 우선 재생","기기 파일이 연결되지 않은 검색 결과를 공식 YouTube Music 앱으로 직접 엽니다.","yt_music_first",false,null);')
+          edit('title("설정","OUR MUSIC · V2.0 Alpha 11");','title("설정","OUR MUSIC · V2.0 Alpha 12");section("YouTube Music");page.addView(button("공식 YouTube Music 열기",()->openOfficialMusic(null,null)));')
+          p.write_text(s)
+          p=root/"app/build.gradle";s=p.read_text()
+          old="versionCode 127; versionName '2.0-alpha11'"
+          assert s.count(old)==1,old
+          p.write_text(s.replace(old,"versionCode 128; versionName '2.0-alpha12'",1))
+          p=root/"wear/build.gradle";s=p.read_text()
+          p.write_text(s.replace(old,"versionCode 128; versionName '2.0-alpha12'",1))
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease :wear:assembleRelease --no-daemon --stacktrace
@@ -2283,27 +2330,27 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -P 16 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha11.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha11.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha12.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha12.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -P 16 4 output/OUR-MUSIC-V2.0-alpha11.apk
+          "$tools/zipalign" -c -P 16 4 output/OUR-MUSIC-V2.0-alpha12.apk
           "$tools/zipalign" -f -P 16 4 source/OUR-MUSIC/wear/build/outputs/apk/release/wear-release-unsigned.apk "$RUNNER_TEMP/wear-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-Wear-alpha11.apk "$RUNNER_TEMP/wear-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-Wear-alpha11.apk | tee "$RUNNER_TEMP/wear-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-Wear-alpha12.apk "$RUNNER_TEMP/wear-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-Wear-alpha12.apk | tee "$RUNNER_TEMP/wear-certs.txt"
           watch_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/wear-certs.txt")"
           [[ "${watch_cert,,}" == "${EXPECTED_SHA256,,}" ]] || { echo "Wear certificate mismatch"; exit 1; }
-          "$tools/zipalign" -c -P 16 4 output/OUR-MUSIC-Wear-alpha11.apk
+          "$tools/zipalign" -c -P 16 4 output/OUR-MUSIC-Wear-alpha12.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V2.0-alpha11-APK
-          path: output/OUR-MUSIC-V2.0-alpha11.apk
+          name: OUR-MUSIC-V2.0-alpha12-APK
+          path: output/OUR-MUSIC-V2.0-alpha12.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-Wear-alpha11-APK
-          path: output/OUR-MUSIC-Wear-alpha11.apk
+          name: OUR-MUSIC-Wear-alpha12-APK
+          path: output/OUR-MUSIC-Wear-alpha12.apk
           if-no-files-found: error
