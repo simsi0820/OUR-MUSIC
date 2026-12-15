@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.9.4 signed release APK
+name: Build OUR MUSIC V1.9.5 signed release APK
 on:
   push:
     paths:
@@ -1796,6 +1796,90 @@ jobs:
           if 'if(!expanded)root.addView(header);' in s:s=s.replace('if(!expanded)root.addView(header);','if(!expanded){liquidRim(header,18);root.addView(header);}',1)
           p.write_text(s)
           PY
+      - name: Apply V1.9.5 responsive live liquid optics
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC");base=root/"app/src/main/java/com/ourmusic/player"
+          p=root/"app/build.gradle";s=p.read_text()
+          assert s.count("versionCode 115; versionName '1.9.4'")==1
+          p.write_text(s.replace("versionCode 115; versionName '1.9.4'","versionCode 116; versionName '1.9.5'"))
+          p=base/"MainActivity.java";s=p.read_text()
+          def rep(old,new):
+              global s
+              assert s.count(old)==1,old
+              s=s.replace(old,new,1)
+          rep("OUR MUSIC · V1.9.4","OUR MUSIC · V1.9.5")
+          a=s.index("private class SwipeNav extends LinearLayout")
+          b=s.index("private void liquidRim(",a)
+          z=s[a:b]
+          def navrep(old,new):
+              global z
+              assert z.count(old)==1,old
+              z=z.replace(old,new,1)
+          navrep('Bitmap backdrop;android.graphics.BitmapShader optics;','final int[] hostXY=new int[2],navXY=new int[2];')
+          navrep('final android.graphics.Matrix opticalMatrix=new android.graphics.Matrix();','boolean overflowing=false;int settleSerial=0;')
+          navrep('if(motion!=null)motion.cancel();optics=null;backdrop=null;super.onDetachedFromWindow();','settleSerial++;if(motion!=null)motion.cancel();super.onDetachedFromWindow();')
+          navrep('if(navShell==null)return;\n            if(enable){','if(navShell==null||overflowing==enable)return;overflowing=enable;\n            if(enable){') if 'if(navShell==null)return;\n            if(enable){' in z else navrep('if(navShell==null)return;','if(navShell==null||overflowing==enable)return;overflowing=enable;')
+          i=z.index("void capture(){")
+          j=z.index("void magnet(){",i)
+          z=z[:i]+r'''// Draw the current hardware-backed host directly; never allocate a screenshot on a touch event.
+                  void drawLiveOptics(Canvas c,float lift){
+                      if(host==null||host.getWidth()==0||!c.isHardwareAccelerated())return;
+                      host.getLocationInWindow(hostXY);getLocationInWindow(navXY);
+                      int save=c.save();c.clipPath(gel);
+                      float zoom=1f+.075f*Math.min(1.2f,lift);
+                      c.scale(zoom,zoom,lens,getHeight()/2f);
+                      c.translate(hostXY[0]-navXY[0],hostXY[1]-navXY[1]);
+                      host.draw(c);c.restoreToCount(save);
+                  }
+                  '''+z[j:]
+          navrep('float influence=(float)Math.exp(-distance*distance*3.5f)*amount;','float influence=(float)Math.exp(-distance*distance*2.7f)*amount;')
+          navrep('dx*.44f*influence','dx*.65f*influence')
+          navrep('v.setScaleX(1f+.21f*influence);v.setScaleY(1f+.21f*influence);','v.setScaleX(1f+.17f*influence);v.setScaleY(1f+.22f*influence);')
+          navrep('invalidate();\n                  }\n                  void settle(){','postInvalidateOnAnimation();\n                  }\n                  void settle(){') if 'invalidate();\n                  }\n                  void settle(){' in z else None
+          navrep('if(optics==null)capture();overflow(true);','overflow(true);')
+          navrep('motion.setDuration(650)','motion.setDuration(340)')
+          navrep('Math.exp(-6.3*t),wave=(float)Math.sin(13.8*t),cos=(float)Math.cos(13.8*t)','Math.exp(-6.6*t),wave=(float)Math.sin(10.5*t),cos=(float)Math.cos(10.5*t)')
+          navrep('overflow(false);optics=null;backdrop=null;','overflow(false);')
+          i=z.index("if(optics!=null&&lift>.015f){")
+          j=z.index("pen.setShader(new LinearGradient",i)
+          z=z[:i]+r'''if(lift>.015f)drawLiveOptics(c,lift);
+                      '''+z[j:]
+          navrep('new int[]{0x82ffffff,0x19ffffff,0x10ffffff,0x62ffffff}','new int[]{0x44ffffff,0x0cffffff,0x0bffffff,0x31ffffff}')
+          navrep('new int[]{0xb0ffffff,0x36ffffff,0x00ffffff}','new int[]{0x65ffffff,0x1bffffff,0x00ffffff}')
+          navrep('new int[]{0xfaffffff,0x55ffffff,0x20ffffff,0xc8ffffff}','new int[]{0xaaffffff,0x36ffffff,0x12ffffff,0x77ffffff}')
+          navrep('Math.abs(e.getX()-downX)>dp(5)','Math.abs(e.getX()-downX)>dp(2)')
+          navrep('dragging=true;getParent().requestDisallowInterceptTouchEvent(true);return true;','dragging=true;getParent().requestDisallowInterceptTouchEvent(true);moveLens(e);return true;')
+          i=z.index("case MotionEvent.ACTION_MOVE:",z.index("@Override public boolean onTouchEvent"))
+          j=z.index("case MotionEvent.ACTION_UP:",i)
+          z=z[:i]+r'''case MotionEvent.ACTION_MOVE:
+                              moveLens(e);return true;
+                          '''+z[j:]
+          i=z.index("void begin(MotionEvent e)")
+          z=z[:i]+r'''void moveLens(MotionEvent e){
+                      if(!dragging){dragging=true;getParent().requestDisallowInterceptTouchEvent(true);}
+                      if(motion!=null&&motion.isRunning())motion.cancel();
+                      overflow(motionEnabled());
+                      float delta=e.getX()-dragX;long elapsed=Math.max(8,e.getEventTime()-dragAt);
+                      velocity=.55f*velocity+.45f*(delta/Math.max(1f,dp(1))*16f/elapsed);
+                      bulge=motionEnabled()?Math.min(1.24f,.95f+Math.abs(velocity)*.028f):0;
+                      stretch=motionEnabled()?Math.min(1.2f,.36f+Math.abs(velocity)*.065f):0;
+                      tail=motionEnabled()?Math.max(-1.2f,Math.min(1.2f,velocity*.08f)):0;
+                      dragX=e.getX();dragAt=e.getEventTime();lens=Math.max(center(0),Math.min(center(4),e.getX()));
+                      int n=index(e.getX());if(n!=hover){hover=n;tap(this,true);updateNavLabels(n);}magnet();
+                  }
+                  '''+z[i:]
+          navrep('if(isAttachedToWindow())settle();performClick();return true;','performClick();return true;')
+          s=s[:a]+z+s[b:]
+          rep('if(nav instanceof SwipeNav)((SwipeNav)nav).settle();renderPage(true);','renderPage(true);if(nav instanceof SwipeNav)((SwipeNav)nav).settle();')
+          rep('boolean changed=l.isSelected()!=(i==chosen);l.setSelected(i==chosen);if(changed&&motionEnabled()){View glyph=l.getChildAt(0);glyph.animate().cancel();glyph.setScaleX(i==chosen?.83f:1.09f);glyph.setScaleY(i==chosen?.83f:1.09f);glyph.animate().scaleX(1).scaleY(1).setDuration(440).setInterpolator(new OvershootInterpolator(2.3f)).start();}','l.setSelected(i==chosen);')
+          rep('if(animate&&motionEnabled()){resetMotion(page);page.setAlpha(.58f);page.setTranslationY(dp(12));page.setScaleX(.98f);page.setScaleY(.98f);page.animate().setUpdateListener(null).alpha(1).translationY(0).scaleX(1).scaleY(1).setDuration(480).setInterpolator(springCurve(6.4f,10.8f)).withEndAction(this::refreshGlass).start();}','if(animate&&motionEnabled()){resetMotion(page);page.setAlpha(.88f);page.setTranslationY(dp(4));page.animate().alpha(1).translationY(0).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).withEndAction(this::refreshGlass).start();}')
+          # The glass shell already uses an Android hardware RenderEffect; keep its backdrop in sync during transitions.
+          rep('void refreshGlass(){if(navShell!=null)navShell.refresh();if(miniShell!=null)miniShell.refresh();}','void refreshGlass(){if(navShell!=null)navShell.refresh();if(miniShell!=null)miniShell.refresh();if(nav!=null)nav.postInvalidateOnAnimation();}')
+          s=s.replace('.setDuration(open?620:420)','.setDuration(open?360:240)').replace('.setDuration(540)\n                      .setInterpolator(springCurve(6.5f,10.7f))','.setDuration(300)\n                      .setInterpolator(springCurve(6.5f,10.7f))')
+          p.write_text(s)
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -1816,16 +1900,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.4.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.4.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.5.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.5.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.4.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.5.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.9.4-APK
-          path: output/OUR-MUSIC-V1.9.4.apk
+          name: OUR-MUSIC-V1.9.5-APK
+          path: output/OUR-MUSIC-V1.9.5.apk
           if-no-files-found: error
