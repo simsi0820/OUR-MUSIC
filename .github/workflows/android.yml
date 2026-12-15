@@ -1,4 +1,4 @@
-name: Build OUR MUSIC 0.10 APK
+name: Build OUR MUSIC 0.11 APK
 on:
   push:
     paths:
@@ -49,6 +49,152 @@ jobs:
           edit("app/src/main/java/com/ourmusic/player/MainActivity.java", [("import androidx.media3.session.*;", "import androidx.media3.session.*;\nimport androidx.media3.session.MediaController;"), ("OUR MUSIC · 0.9 Lyrics Edition", "OUR MUSIC · 0.10 Security Review")], "26cb56228e9350617e0ba19d799b57ebe88ca254b9d8a05d40bc0a3b4c8b0f7e")
           edit("app/src/main/java/com/ourmusic/player/StreamingActivity.java", [("web.getSettings().setAllowContentAccess(false);web.setWebChromeClient", "web.getSettings().setAllowContentAccess(false);web.getSettings().setSafeBrowsingEnabled(true);web.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);web.getSettings().setAllowFileAccessFromFileURLs(false);web.getSettings().setAllowUniversalAccessFromFileURLs(false);web.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);web.getSettings().setSupportMultipleWindows(false);web.setWebChromeClient"), ('if("https".equals(u.getScheme())){String url=u.toString();if(url.equals(embed))return false;external(url);}return true;', 'if("https".equals(u.getScheme())&&u.toString().equals(embed))return false;return true;')], "1abef8a41977abe9afcdd08fe73062b13a94ac52e2568066a43d2e9d39a77a26")
           PY
+      - name: Apply 0.11 integrated music discovery
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC")
+          base=root/"app/src/main/java/com/ourmusic/player"
+          p=root/"app/build.gradle"
+          s=p.read_text()
+          assert "versionCode 10; versionName '0.10'" in s
+          p.write_text(s.replace("versionCode 10; versionName '0.10'","versionCode 11; versionName '0.11'"))
+          p=base/"MainActivity.java"
+          s=p.read_text()
+          s=s.replace("OUR MUSIC · 0.10 Security Review","OUR MUSIC · 0.11 Music Discovery")
+          start=s.index("    private void home(){")
+          end=s.index("    private void speedGrid(",start)
+          s=s[:start]+r'''    private final ArrayList<YouTubeCatalog.Item> discovery=new ArrayList<>(), musicResults=new ArrayList<>();
+              private final android.util.LruCache<String,Bitmap> onlineCovers=new android.util.LruCache<>(32);
+              private boolean discoveryLoading=false, musicLoading=false;
+              private String discoveryStatus="", musicStatus="";
+              private long discoveryTime=0;
+              private int musicGeneration=0;
+              private String apiKey(){return getSharedPreferences("youtube_config",MODE_PRIVATE).getString("api_key","");}
+              private void configureMusic(){
+                  EditText entry=new EditText(this);entry.setSingleLine(true);
+                  entry.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                  entry.setText(apiKey());
+                  new AlertDialog.Builder(this).setTitle("YouTube API 키").setMessage("본인의 YouTube Data API v3 키를 입력하세요. 키는 기기에만 저장됩니다.").setView(entry)
+                  .setPositiveButton("저장",(d,w)->{getSharedPreferences("youtube_config",MODE_PRIVATE).edit().putString("api_key",entry.getText().toString().trim()).apply();discoveryTime=0;discovery.clear();discoveryStatus="";renderPage(false);if(tab==1&&!query.trim().isEmpty())searchMusic();})
+                  .setNegativeButton("취소",null).show();
+              }
+              private void loadDiscovery(){
+                  if(adFreeOnly||apiKey().isEmpty()||discoveryLoading||System.currentTimeMillis()-discoveryTime<600000)return;
+                  discoveryLoading=true;discoveryStatus="인기 음악 불러오는 중…";
+                  final String key=apiKey();
+                  work.execute(()->{try{
+                      List<YouTubeCatalog.Item> found=YouTubeCatalog.popular(key);
+                      ui.post(()->{if(destroyed)return;discoveryLoading=false;discoveryTime=System.currentTimeMillis();if(!key.equals(apiKey()))return;discovery.clear();discovery.addAll(found);discoveryStatus=found.isEmpty()?"표시할 음악이 없습니다. 검색을 이용하세요.":"";if(tab==0||tab==4)renderPage(false);});
+                  }catch(Exception e){ui.post(()->{if(destroyed)return;discoveryLoading=false;discoveryTime=System.currentTimeMillis();discoveryStatus=e instanceof IllegalStateException?e.getMessage():"음악 목록 연결 실패";if(tab==0||tab==4)renderPage(false);});}});
+              }
+              private void discoverySection(){
+                  if(adFreeOnly){page.addView(txt("광고 없는 재생 소스만 사용 중입니다.",13,MUTED,false));return;}
+                  if(apiKey().isEmpty()){page.addView(button("YouTube 음악 연결 · API 키 입력",this::configureMusic));return;}
+                  loadDiscovery();
+                  if(discovery.isEmpty())page.addView(txt(discoveryStatus.isEmpty()?"음악 불러오는 중…":discoveryStatus,14,MUTED,false));
+                  else onlineGrid(discovery);
+                  gap(page,6);page.addView(button("음악 목록 새로고침",()->{discoveryTime=0;loadDiscovery();renderPage(false);}));
+              }
+              private void home(){
+                  page.addView(txt("스피드 다이얼",26,WHITE,true));gap(page,8);
+                  discoverySection();
+                  ArrayList<Track> tracks=new ArrayList<>(favorites.values());
+                  for(Track t:library){if(!tracks.contains(t))tracks.add(t);if(tracks.size()>=12)break;}
+                  if(!tracks.isEmpty()){section("내 음악");speedGrid(tracks);}
+                  section("음악 탐색");page.addView(button("곡 · 아티스트 검색",()->select(1,true)));gap(page,8);page.addView(button("기기 음악 가져오기",this::pick));
+              }
+              private void onlineGrid(List<YouTubeCatalog.Item> items){
+                  int cols=getResources().getConfiguration().screenWidthDp>=650?3:2;
+                  int cell=Math.max(90,(getResources().getConfiguration().screenWidthDp-24-(cols-1)*6)/cols);
+                  for(int start=0;start<items.size();start+=cols){
+                      LinearLayout row=horizontal();row.setGravity(Gravity.TOP);
+                      for(int j=0;j<cols;j++){
+                          int n=start+j;FrameLayout card=new FrameLayout(this);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,dp(cell),1);if(j>0)cp.leftMargin=dp(6);row.addView(card,cp);
+                          if(n>=items.size()){card.setVisibility(View.INVISIBLE);continue;}
+                          YouTubeCatalog.Item item=items.get(n);card.setBackground(glass(12,false));card.setClipToOutline(true);
+                          ImageView img=new ImageView(this);img.setScaleType(ImageView.ScaleType.CENTER_CROP);img.setBackgroundColor(0xff333337);card.addView(img,new FrameLayout.LayoutParams(-1,-1));loadOnlineCover(img,item);
+                          LinearLayout words=vertical();pad(words,9,8);words.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x00000000,0xdc000000}));
+                          TextView name=txt(android.text.Html.fromHtml(item.title,android.text.Html.FROM_HTML_MODE_LEGACY).toString(),16,WHITE,true);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);words.addView(name);
+                          TextView artist=txt(item.channel,11,WHITE,false);artist.setSingleLine();artist.setEllipsize(TextUtils.TruncateAt.END);words.addView(artist);
+                          card.addView(words,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));card.setOnClickListener(v->{tap(v,false);openMusic(item);});
+                      }
+                      page.addView(row);gap(page,6);
+                  }
+              }
+              private void loadOnlineCover(ImageView img,YouTubeCatalog.Item item){
+                  Bitmap cached=onlineCovers.get(item.id);if(cached!=null){img.setImageBitmap(cached);return;}
+                  if(item.thumbnail.isEmpty())return;
+                  work.execute(()->{try{
+                      Uri u=Uri.parse(item.thumbnail);if(!"https".equals(u.getScheme())||!"i.ytimg.com".equals(u.getHost()))return;
+                      java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(item.thumbnail).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(6000);c.setReadTimeout(6000);
+                      try{if(c.getResponseCode()!=200)return;Bitmap b;try(java.io.InputStream in=c.getInputStream()){b=BitmapFactory.decodeStream(in);}if(b!=null){onlineCovers.put(item.id,b);ui.post(()->{if(!destroyed&&img.isAttachedToWindow())img.setImageBitmap(b);});}}finally{c.disconnect();}
+                  }catch(Exception ignored){}});
+              }
+              private void openMusic(YouTubeCatalog.Item item){if(adFreeOnly)return;if(controller!=null)controller.pause();startActivity(new Intent(this,StreamingActivity.class).putExtra("video_id",item.id));}
+              private void searchMusic(){
+                  final String term=query.trim();if(term.isEmpty()){toast("검색어를 입력하세요");return;}
+                  if(adFreeOnly){online();return;}if(apiKey().isEmpty()){configureMusic();return;}
+                  final int request=++musicGeneration;final String key=apiKey();musicLoading=true;musicResults.clear();musicStatus="YouTube 음악 검색 중…";renderPage(false);
+                  work.execute(()->{try{
+                      YouTubeCatalog.Result found=YouTubeCatalog.search(key,term,"",true);
+                      ui.post(()->{if(destroyed||request!=musicGeneration)return;musicLoading=false;musicResults.addAll(found.items);musicStatus=found.items.isEmpty()?"음악 검색 결과가 없습니다.":found.items.size()+"개 · YouTube 음악";if(tab==1)renderPage(false);});
+                  }catch(Exception e){ui.post(()->{if(destroyed||request!=musicGeneration)return;musicLoading=false;musicStatus=e instanceof IllegalStateException?e.getMessage():"검색 연결 실패";if(tab==1)renderPage(false);});}});
+              }
+          '''+s[end:]
+          start=s.index("    private void browse(){")
+          end=s.index("    private void radio(){",start)
+          s=s[:start]+r'''    private void browse(){title("둘러보기","YouTube 인기 음악 · 한국");discoverySection();section("공식 서비스");page.addView(button("YouTube · TIDAL",this::streaming));}
+          '''+s[end:]
+          start=s.index("    private void search(){")
+          end=s.index("    private void online(){",start)
+          s=s[:start]+r'''    private void search(){
+                  title("검색","곡명 · 아티스트 · 내 음악");
+                  EditText input=new EditText(this);input.setSingleLine(true);input.setTextColor(WHITE);input.setHintTextColor(MUTED);input.setHint("곡명 또는 아티스트");input.setText(query);input.setTextSize(15);input.setBackground(glass(20,false));pad(input,14,10);page.addView(input,new LinearLayout.LayoutParams(-1,dp(54)));gap(page,8);
+                  page.addView(button("음악 검색",()->{query=input.getText().toString().trim();searchMusic();}));
+                  input.setOnEditorActionListener((v,id,e)->{query=input.getText().toString().trim();searchMusic();return true;});
+                  input.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){query=s.toString();}public void afterTextChanged(Editable e){}});
+                  if(!adFreeOnly){section("YouTube 음악");if(apiKey().isEmpty())page.addView(button("API 키 설정",this::configureMusic));else{page.addView(txt(musicStatus,13,MUTED,false));onlineGrid(musicResults);}}
+                  section("내 음악");ArrayList<Track> local=new ArrayList<>();for(Track t:library)if((t.title+" "+t.artist).toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT)))local.add(t);if(local.isEmpty())page.addView(txt("일치하는 기기 음악 없음",13,MUTED,false));else rows(local);
+                  section("공개 음원");page.addView(button("공개 라이선스 음원 검색",()->{query=input.getText().toString().trim();if(!query.isEmpty())online();}));page.addView(txt(searchStatus,13,MUTED,false));rows(new ArrayList<>(results));
+              }
+          '''+s[end:]
+          s=s.replace('miniControl("◀◀"', 'miniControl("⏮"').replace('miniControl("▶▶"', 'miniControl("⏭"').replace('symbol.equals("◀◀")','symbol.equals("⏮")')
+          s=s.replace("scroll.setPadding(0,0,0,dp(168))","scroll.setPadding(0,0,0,dp(168))")
+          p.write_text(s)
+          p=base/"YouTubeCatalog.java";s=p.read_text()
+          i=s.index("    static Result search(")
+          s=s[:i]+r'''    static List<Item> popular(String key) throws Exception {
+                  Uri.Builder url=Uri.parse("https://www.googleapis.com/youtube/v3/videos").buildUpon()
+                    .appendQueryParameter("part","snippet,status").appendQueryParameter("chart","mostPopular")
+                    .appendQueryParameter("videoCategoryId","10").appendQueryParameter("regionCode","KR")
+                    .appendQueryParameter("maxResults","24").appendQueryParameter("key",key);
+                  HttpURLConnection c=(HttpURLConnection)new URL(url.build().toString()).openConnection();
+                  c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(12000);
+                  try{
+                      int status=c.getResponseCode();if(status!=200)throw new IllegalStateException(status==403?"YouTube API 키 또는 할당량을 확인하세요.":"음악 목록 오류 (HTTP "+status+")");
+                      ByteArrayOutputStream out=new ByteArrayOutputStream();
+                      try(InputStream in=c.getInputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>2000000)throw new IllegalStateException("음악 목록이 너무 큽니다.");out.write(b,0,n);}}
+                      JSONArray a=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8)).optJSONArray("items");List<Item> items=new ArrayList<>();
+                      if(a!=null)for(int j=0;j<a.length();j++){
+                          JSONObject row=a.optJSONObject(j);if(row==null)continue;String id=row.optString("id");JSONObject snippet=row.optJSONObject("snippet"),st=row.optJSONObject("status");
+                          if(!id.matches("[A-Za-z0-9_-]{11}")||snippet==null||st==null||!st.optBoolean("embeddable"))continue;
+                          JSONObject thumbs=snippet.optJSONObject("thumbnails"),thumb=thumbs==null?null:thumbs.optJSONObject("high");
+                          if(thumb==null&&thumbs!=null)thumb=thumbs.optJSONObject("medium");
+                          String title=snippet.optString("title"),channel=snippet.optString("channelTitle");
+                          int score=MusicSearchRanking.score(title,channel,snippet.optString("description"),"");
+                          if(score>=0)items.add(new Item(id,title,channel,thumb==null?"":thumb.optString("url"),score));
+                      }
+                      return items;
+                  }finally{c.disconnect();}
+              }
+          '''+s[i:];p.write_text(s)
+          p=base/"StreamingActivity.java";s=p.read_text()
+          old='if(q!=null&&!q.trim().isEmpty()&&!apiKey().isEmpty())runSearch(false);'
+          assert s.count(old)==1
+          s=s.replace(old,'String selected=videoId(getIntent().getStringExtra("video_id")==null?"":getIntent().getStringExtra("video_id"));if(selected!=null){showPlayer("https://www.youtube.com/embed/"+selected+"?playsinline=1","https://www.youtube.com/watch?v="+selected,"YouTube 공식 영상 · 광고 및 지역 제한 적용");}else if(q!=null&&!q.trim().isEmpty()&&!apiKey().isEmpty())runSearch(false);')
+          p.write_text(s)
+          PY
       - name: Compile and package APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleDebug --no-daemon --stacktrace
@@ -56,9 +202,9 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify source/OUR-MUSIC/app/build/outputs/apk/debug/app-debug.apk
           mkdir -p output
-          cp source/OUR-MUSIC/app/build/outputs/apk/debug/app-debug.apk output/OUR-MUSIC-0.10.apk
+          cp source/OUR-MUSIC/app/build/outputs/apk/debug/app-debug.apk output/OUR-MUSIC-0.11.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-0.10-APK
-          path: output/OUR-MUSIC-0.10.apk
+          name: OUR-MUSIC-0.11-APK
+          path: output/OUR-MUSIC-0.11.apk
           if-no-files-found: error
