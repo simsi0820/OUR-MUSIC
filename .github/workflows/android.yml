@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V2.0 Alpha 9 signed APK
+name: Build OUR MUSIC V2.0 Alpha 10 signed APK
 on:
   push:
     paths:
@@ -2119,6 +2119,38 @@ jobs:
           edit(p,"audioQuality = new AudioQualityEngine(this, player);","audioQuality = new AudioQualityEngine(this, player);\n        usbRate = new UsbRateEngine(this, player);")
           edit(p,"public void onDestroy() {","public void onDestroy() { if(usbRate!=null){usbRate.release();usbRate=null;}")
           PY
+      - name: Apply V2.0 alpha 10 native source discovery
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC");base=root/"app/src/main/java/com/ourmusic/player"
+          def edit(p,old,new):
+              s=p.read_text()
+              assert s.count(old)==1,(str(p),old)
+              p.write_text(s.replace(old,new,1))
+          edit(root/"app/build.gradle","versionCode 125; versionName '2.0-alpha9'","versionCode 126; versionName '2.0-alpha10'")
+          p=base/"MainActivity.java"
+          edit(p,'title("설정","OUR MUSIC · V2.0 Alpha 9");','title("설정","OUR MUSIC · V2.0 Alpha 10");')
+          edit(p,'연결된 오디오 음원이 없습니다. 기기 음원을 연결하거나 Audius에서 검색하세요.','이 곡과 제목 및 아티스트가 일치하는 공개 음원을 확인 중입니다. 다른 서비스의 음원은 녹음 버전이 다를 수 있습니다.')
+          edit(p,'dialog.show();loadOnlineCover(album,item);',r'''LinearLayout matches=vertical();content.addView(matches);
+                  dialog.show();loadOnlineCover(album,item);
+                  work.execute(()->{
+                      try{
+                          List<Track> candidates=MusicEngine.findPublicMatches(item);
+                          ui.post(()->{
+                              if(destroyed||!dialog.isShowing())return;
+                              if(candidates.isEmpty()){note.setText("제목·아티스트가 정확히 일치하는 공개 음원이 없습니다. 기기 음원을 연결하거나 공식 재생을 선택하세요.");return;}
+                              note.setText("일치하는 공개 음원 후보 · Audius. 선택하면 OUR MUSIC 플레이어에서 재생됩니다. 동일 녹음 여부는 확인되지 않았습니다.");
+                              for(Track t:candidates){
+                                  matches.addView(button("▶ "+t.title+" · "+t.artist+" (Audius)",()->{
+                                      if(controller==null){toast("재생 엔진 준비 중");return;}
+                                      dialog.dismiss();play(Collections.singletonList(t),0);if(!expanded)revealPlayer(true);
+                                  }));
+                              }
+                          });
+                      }catch(Exception e){ui.post(()->{if(!destroyed&&dialog.isShowing())note.setText("공개 음원 확인 실패 · 연결을 확인하거나 기기 음원을 연결하세요.");});}
+                  });''')
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -2139,16 +2171,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha9.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha9.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha10.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha10.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha9.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha10.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V2.0-alpha9-APK
-          path: output/OUR-MUSIC-V2.0-alpha9.apk
+          name: OUR-MUSIC-V2.0-alpha10-APK
+          path: output/OUR-MUSIC-V2.0-alpha10.apk
           if-no-files-found: error

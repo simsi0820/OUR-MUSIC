@@ -122,5 +122,25 @@ final class MusicEngine {
         return AudiusCatalog.accepts(uri);
     }
 
+    /** Resolve a catalog title only against public audio explicitly provided by its service.
+     * A title/artist match does not establish recording identity: the UI asks before playing.
+     */
+    static List<Track> findPublicMatches(YouTubeCatalog.Item item) throws Exception {
+        ArrayList<Track> matches = new ArrayList<>();
+        if (item == null) return matches;
+        String title = normalize(item.title);
+        String artist = normalize(item.channel).replaceFirst(" [–-] topic$", "").trim();
+        if (title.isEmpty() || artist.isEmpty()) return matches;
+        List<Track> found = searchPublicAudio(title + " " + artist);
+        HashSet<String> seen = new HashSet<>();
+        for (Track track : found) {
+            if (!"Audius".equals(track.source) || !title.equals(normalize(track.title))
+                || !artist.equals(normalize(track.artist)) || !seen.add(track.uri)) continue;
+            matches.add(track);
+            if (matches.size() >= 5) break;
+        }
+        return matches;
+    }
+
     private MusicEngine() {}
 }
