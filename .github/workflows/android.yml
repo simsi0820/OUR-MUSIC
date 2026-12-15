@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.5 signed release APK
+name: Build OUR MUSIC V1.6 signed release APK
 on:
   push:
     paths:
@@ -862,6 +862,67 @@ jobs:
           '''+s[i:]
           p.write_text(s)
           PY
+      - name: Apply V1.6 source preferences and connection screen
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC")
+          p=root/"app/build.gradle";s=p.read_text()
+          assert s.count("versionCode 105; versionName '1.5'")==1
+          p.write_text(s.replace("versionCode 105; versionName '1.5'","versionCode 106; versionName '1.6'"))
+          p=root/"app/src/main/java/com/ourmusic/player/MainActivity.java";s=p.read_text()
+          s=s.replace("OUR MUSIC · V1.5","OUR MUSIC · V1.6")
+          a=s.index("private void connectionSettings(){")
+          b=s.index("{",a)
+          depth=1;i=b+1
+          # The previous method contains no unmatched braces in string literals.
+          while depth:
+              if s[i]=="{":depth+=1
+              elif s[i]=="}":depth-=1
+              i+=1
+          s=s[:a]+r'''private LinearLayout sourceGroup(LinearLayout parent,String heading){
+                  TextView title=txt(heading,13,MUTED,true);pad(title,5,12);parent.addView(title);
+                  LinearLayout group=vertical();group.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff242427,0xff1b1b1e}));group.getBackground().setTintList(null);
+                  GradientDrawable bg=new GradientDrawable();bg.setColor(0xff202023);bg.setCornerRadius(dp(20));group.setBackground(bg);pad(group,14,6);parent.addView(group,new LinearLayout.LayoutParams(-1,-2));gap(parent,16);return group;
+              }
+              private void sourceRow(LinearLayout group,String title,String summary,String action,Runnable run){
+                  LinearLayout row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);pad(row,4,13);
+                  LinearLayout words=vertical();TextView name=txt(title,16,WHITE,true);words.addView(name);TextView detail=txt(summary,12,MUTED,false);detail.setMaxLines(4);words.addView(detail);row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+                  if(action!=null){TextView badge=txt(action,12,WHITE,true);pad(badge,10,9);badge.setBackground(glass(15,false));row.addView(badge);}
+                  group.addView(row);if(run!=null){elasticPress(row);row.setOnClickListener(v->{tap(v,false);run.run();});}
+                  View line=new View(this);line.setBackgroundColor(0x18ffffff);group.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
+              }
+              private void sourceToggle(LinearLayout group,String title,String summary,String pref,boolean initial,Runnable updated){
+                  LinearLayout row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);pad(row,4,12);LinearLayout words=vertical();words.addView(txt(title,16,WHITE,true));words.addView(txt(summary,12,MUTED,false));row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+                  Switch control=new Switch(this);control.setChecked(sources().getBoolean(pref,initial));control.setContentDescription(title);row.addView(control);control.setOnCheckedChangeListener((v,checked)->{sources().edit().putBoolean(pref,checked).apply();tap(control,true);if(updated!=null)updated.run();});group.addView(row);
+                  View line=new View(this);line.setBackgroundColor(0x18ffffff);group.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
+              }
+              private void connectionSettings(){
+                  final android.app.Dialog dialog=new android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar);
+                  LinearLayout outer=vertical();outer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff101012,0xff1c1c20,0xff09090b}));pad(outer,16,10);
+                  LinearLayout top=horizontal();top.setGravity(Gravity.CENTER_VERTICAL);TextView back=button("‹",dialog::dismiss);top.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));TextView heading=txt("음원과 연결",25,WHITE,true);pad(heading,12,0);top.addView(heading);outer.addView(top);
+                  ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setVerticalScrollBarEnabled(false);LinearLayout body=vertical();gap(body,12);sc.addView(body);outer.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
+                  LinearLayout routing=sourceGroup(body,"재생 경로");
+                  sourceRow(routing,"YouTube","개별 공식 음원을 검색하고 앱 내부 공식 영상 플레이어로 재생합니다.","기본",null);
+                  sourceRow(routing,"YouTube Music","공식 앱 또는 웹에서 직접 이용합니다. 기본 곡 재생은 앱 내부에 유지됩니다.","열기 ›",()->open("https://music.youtube.com/"));
+                  sourceRow(routing,"검색 API","YouTube 공식 검색 API 설정","설정 ›",()->{dialog.dismiss();configureMusic();});
+                  LinearLayout priorities=sourceGroup(body,"앱 내부 음원 우선순위");
+                  sourceToggle(priorities,"1   기기 음악","같은 곡에 직접 연결한 FLAC · MP3 등 기기 파일을 우선 재생합니다.","prefer_local",true,null);
+                  sourceRow(priorities,"2   YouTube","기기 파일이 연결되지 않은 경우 공식 영상 재생 · 네트워크 및 광고 조건 적용","항상 켬",null);
+                  sourceRow(priorities,"공개 라이선스 음원","보관함과 검색에서 사용 가능한 공개 음원을 선택해 재생합니다.","검색 ›",()->{dialog.dismiss();select(1,true);});
+                  LinearLayout external=sourceGroup(body,"외부 서비스 · 별도 계정 및 재생 권한");
+                  sourceRow(external,"TIDAL","곡을 길게 눌러 같은 곡의 공식 공유 링크를 연결할 수 있습니다. 앱 내 무손실 스트리밍은 미연동입니다.","열기 ›",()->open("https://tidal.com/"));
+                  sourceRow(external,"Qobuz","공식 서비스의 로그인 및 구독 조건을 따릅니다. 앱 내 재생은 미연동입니다.","열기 ›",()->open("https://www.qobuz.com/"));
+                  LinearLayout quality=sourceGroup(body,"재생 품질 및 연결");
+                  sourceRow(quality,"기기 음원","원본 파일의 음질에 따라 재생됩니다.","원본",null);
+                  sourceRow(quality,"YouTube","공식 플레이어가 네트워크 상황에 맞춰 품질을 결정합니다.","자동",null);
+                  sourceRow(quality,"연결 상태","현재 검색 API 키가 "+(apiKey().isEmpty()?"설정되지 않았습니다.":"설정되어 있습니다. 실제 연결은 검색 시 확인합니다."),null,null);
+                  TextView foot=txt("곡별로 음원을 연결하려면 홈 또는 검색에서 곡을 길게 누르세요. 별도 서비스의 재생 권한은 해당 서비스가 관리합니다.",12,MUTED,false);pad(foot,8,6);body.addView(foot);gap(body,20);
+                  dialog.setContentView(outer);dialog.show();if(dialog.getWindow()!=null){dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setStatusBarColor(0xff101012);dialog.getWindow().setNavigationBarColor(0xff09090b);}
+              }'''+s[i:]
+          s=s.replace('section("음원과 연결");page.addView(button("재생 경로 및 음원 우선순위",this::connectionSettings));page.addView(txt("곡을 길게 눌러 동일 곡의 기기 파일 또는 공식 서비스 링크를 연결하세요. 서비스 로그인은 공식 앱/웹에서 진행되며 OUR MUSIC 계정 연동은 아직 지원하지 않습니다.",13,MUTED,false));','section("음원과 연결");page.addView(button("재생 경로 · 음원 소스 · 음질",this::connectionSettings));')
+          p.write_text(s)
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -882,16 +943,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.5.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.5.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.6.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.6.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.5.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.6.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.5-APK
-          path: output/OUR-MUSIC-V1.5.apk
+          name: OUR-MUSIC-V1.6-APK
+          path: output/OUR-MUSIC-V1.6.apk
           if-no-files-found: error
