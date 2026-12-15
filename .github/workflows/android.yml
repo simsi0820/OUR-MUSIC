@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.9 signed release APK
+name: Build OUR MUSIC V1.9.1 signed release APK
 on:
   push:
     paths:
@@ -1341,6 +1341,93 @@ jobs:
                   sourceRow(priorities,"3   YouTube"''')
           edit(p,'이 곡과 연결된 기기 음원이 없습니다. 보관함의 파일을 연결하면 화면을 꺼도 재생할 수 있습니다.','이 곡과 연결된 기기 음원이 없습니다. 검색의 Audius 항목에서 공개 음원을 찾거나 보관함의 파일을 연결하세요.')
           PY
+      - name: Apply V1.9.1 adaptive album-first player
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC")
+          base=root/"app/src/main/java/com/ourmusic/player"
+          p=root/"app/build.gradle";s=p.read_text()
+          assert s.count("versionCode 111; versionName '1.9'")==1
+          p.write_text(s.replace("versionCode 111; versionName '1.9'","versionCode 112; versionName '1.9.1'"))
+          p=base/"MainActivity.java";s=p.read_text()
+          def edit(old,new):
+              global s
+              assert s.count(old)==1,old
+              s=s.replace(old,new,1)
+          edit("OUR MUSIC · V1.9","OUR MUSIC · V1.9.1")
+          a=s.index("private LinearLayout makePlayer(boolean wide){")
+          b=s.index("seek=new SeekBar(this);",a)
+          s=s[:a]+r'''private LinearLayout makePlayer(boolean wide){
+                  boolean landscape=getResources().getConfiguration().screenWidthDp>getResources().getConfiguration().screenHeightDp
+                      && getResources().getConfiguration().screenWidthDp>=600;
+                  LinearLayout rootPlayer=vertical();pad(rootPlayer,18,8);
+                  rootPlayer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff303039,0xff18181d,0xff09090c}));
+                  LinearLayout body=landscape?horizontal():vertical();
+                  rootPlayer.addView(body,new LinearLayout.LayoutParams(-1,0,1));
+                  LinearLayout p=vertical();pad(p,landscape?10:4,0);
+                  if(landscape)body.addView(p,new LinearLayout.LayoutParams(0,-1,1.05f));
+                  else body.addView(p,new LinearLayout.LayoutParams(-1,-1));
+                  LinearLayout header=horizontal();header.setGravity(Gravity.CENTER_VERTICAL);
+                  TextView close=button("⌄",()->revealPlayer(false));header.addView(close,new LinearLayout.LayoutParams(dp(42),dp(40)));
+                  TextView tag=txt("NOW PLAYING",12,MUTED,true);tag.setGravity(Gravity.CENTER);
+                  header.addView(tag,new LinearLayout.LayoutParams(0,dp(40),1));
+                  favoriteButton=button("♡",this::favoriteCurrent);header.addView(favoriteButton,new LinearLayout.LayoutParams(dp(42),dp(40)));p.addView(header);
+                  FrameLayout artwork=new FrameLayout(this);pad(artwork,6,6);
+                  art=new ImageView(this){
+                      @Override protected void onMeasure(int w,int h){
+                          int side=Math.min(MeasureSpec.getSize(w),MeasureSpec.getSize(h));
+                          setMeasuredDimension(Math.max(0,side),Math.max(0,side));
+                      }
+                  };
+                  art.setScaleType(ImageView.ScaleType.CENTER_CROP);art.setBackground(glass(18,true));art.setClipToOutline(true);
+                  artwork.addView(art,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+                  p.addView(artwork,new LinearLayout.LayoutParams(-1,0,landscape?1f:1.4f));
+                  nowTitle=txt("재생할 음악 선택",23,WHITE,true);nowTitle.setMaxLines(2);nowTitle.setEllipsize(TextUtils.TruncateAt.END);p.addView(nowTitle);
+                  nowArtist=txt("OUR MUSIC",15,MUTED,false);nowArtist.setSingleLine();nowArtist.setEllipsize(TextUtils.TruncateAt.END);p.addView(nowArtist);
+                  sourceLabel=txt("",11,MUTED,false);sourceLabel.setSingleLine();p.addView(sourceLabel);
+                  gap(p,8);
+                  lyricsPanel=new LyricsPanel(this,101);lyricsPanel.expandLyrics();
+                  if(landscape){
+                      LinearLayout lyricsColumn=vertical();pad(lyricsColumn,18,16);
+                      lyricsColumn.setBackground(glass(22,true));
+                      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.leftMargin=dp(14);body.addView(lyricsColumn,lp);
+                      lyricsColumn.addView(lyricsPanel,new LinearLayout.LayoutParams(-1,0,1));
+                  }else{
+                      p.addView(lyricsPanel,new LinearLayout.LayoutParams(-1,0,1));
+                  }
+                  '''+s[b:]
+          a=s.index("private LinearLayout makePlayer(boolean wide){")
+          b=s.index("private final HashMap<String,Track> currentQueue",a)
+          z=s[a:b];assert z.count("return p;")==1
+          z=z.replace("return p;","return rootPlayer;")
+          z=z.replace("dp(70)","dp(58)").replace("dp(46)","dp(42)")
+          s=s[:a]+z+s[b:]
+          a=s.index('if(sources().getBoolean("native_only",false)||adFreeOnly){',s.index("private void openMusic(YouTubeCatalog.Item item)"))
+          b=s.index("private void linkLocal(",a)
+          s=s[:a]+r'''showAudioPreview(item);
+              }
+              private void showAudioPreview(YouTubeCatalog.Item item){
+                  LinearLayout content=vertical();pad(content,22,12);
+                  ImageView album=new ImageView(this);album.setScaleType(ImageView.ScaleType.CENTER_CROP);album.setBackground(glass(18,true));album.setClipToOutline(true);
+                  int size=Math.min(232,Math.max(128,getResources().getConfiguration().screenHeightDp/3));
+                  LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(dp(size),dp(size));ap.gravity=Gravity.CENTER_HORIZONTAL;content.addView(album,ap);
+                  gap(content,12);TextView name=txt(android.text.Html.fromHtml(item.title,android.text.Html.FROM_HTML_MODE_LEGACY).toString(),21,WHITE,true);name.setGravity(Gravity.CENTER);name.setMaxLines(2);content.addView(name);
+                  TextView artist=txt(item.channel.replaceFirst(" (?i:[–-] topic)$",""),14,MUTED,false);artist.setGravity(Gravity.CENTER);content.addView(artist);
+                  gap(content,10);TextView note=txt("연결된 오디오 음원이 없습니다. 기기 음원을 연결하거나 Audius에서 검색하세요.",13,MUTED,false);note.setGravity(Gravity.CENTER);content.addView(note);
+                  AlertDialog dialog=new AlertDialog.Builder(this).setView(content).setNegativeButton("닫기",null).create();
+                  gap(content,10);content.addView(button("Audius에서 검색",()->{dialog.dismiss();query=android.text.Html.fromHtml(item.title,android.text.Html.FROM_HTML_MODE_LEGACY).toString();select(1,true);searchAudius(query);}));
+                  gap(content,6);content.addView(button("기기 음원 연결",()->{dialog.dismiss();linkLocal(item);}));
+                  if(!adFreeOnly&&!sources().getBoolean("native_only",false)){
+                      gap(content,6);content.addView(button("YouTube 공식 영상 보기",()->{dialog.dismiss();officialVideo(item);}));
+                  }
+                  dialog.show();loadOnlineCover(album,item);
+              }
+              '''+s[b:]
+          s=s.replace("기기 음원이 없을 때 YouTube 영상으로 자동 이동하지 않습니다.","켜면 공식 영상 보기 옵션도 표시하지 않습니다.")
+          s=s.replace("네이티브 음원이 없을 때 공식 영상 플레이어 사용 · 화면 표시 및 서비스 조건 적용","공식 영상 보기 선택 시에만 별도 플레이어 표시")
+          p.write_text(s)
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -1361,16 +1448,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.1.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.1.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.9-APK
-          path: output/OUR-MUSIC-V1.9.apk
+          name: OUR-MUSIC-V1.9.1-APK
+          path: output/OUR-MUSIC-V1.9.1.apk
           if-no-files-found: error
