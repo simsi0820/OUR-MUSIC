@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V2.0 Alpha 5 signed APK
+name: Build OUR MUSIC V2.0 Alpha 6 signed APK
 on:
   push:
     paths:
@@ -2022,6 +2022,36 @@ jobs:
           PY
       - name: Prepare and verify licensed neural audio models
         run: bash engine/fetch_models.sh source/OUR-MUSIC/app/src/main/assets/models
+      - name: Apply V2.0 alpha 6 direct DSF playback
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          root=Path("source/OUR-MUSIC")
+          base=root/"app/src/main/java/com/ourmusic/player"
+          shutil.copyfile("engine/src/main/java/com/ourmusic/player/DsfStreamingExtractor.java",base/"DsfStreamingExtractor.java")
+          def edit(p,old,new):
+              s=p.read_text()
+              assert s.count(old)==1,(str(p),old)
+              p.write_text(s.replace(old,new,1))
+          edit(root/"app/build.gradle","versionCode 121; versionName '2.0-alpha5'","versionCode 122; versionName '2.0-alpha6'")
+          edit(base/"MainActivity.java",'title("설정","OUR MUSIC · V2.0 Alpha 5");','title("설정","OUR MUSIC · V2.0 Alpha 6");section("DSF 재생");page.addView(button("DSF · 고해상도 파일 가져오기",this::pickDolby));')
+          p=base/"StreamingNetworkEngine.java"
+          edit(p,"import android.content.Context;","import android.content.Context;\nimport android.net.Uri;\nimport androidx.media3.extractor.Extractor;\nimport androidx.media3.extractor.ExtractorsFactory;\nimport androidx.media3.extractor.DefaultExtractorsFactory;\nimport java.util.List;\nimport java.util.Map;")
+          edit(p,"return new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context, http))",'''ExtractorsFactory extractors = new ExtractorsFactory() {
+                  private final DefaultExtractorsFactory defaults = new DefaultExtractorsFactory();
+                  @Override public Extractor[] createExtractors() { return defaults.createExtractors(); }
+                  @Override public Extractor[] createExtractors(Uri uri, Map<String,List<String>> headers) {
+                      Extractor[] original = defaults.createExtractors(uri, headers);
+                      if (!"content".equals(uri.getScheme())) return original;
+                      Extractor[] combined = new Extractor[original.length+1];
+                      combined[0] = new DsfStreamingExtractor();
+                      System.arraycopy(original,0,combined,1,original.length);
+                      return combined;
+                  }
+              };
+              return new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context, http), extractors)''')
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -2042,16 +2072,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha5.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha5.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha6.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha6.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha5.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha6.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V2.0-alpha5-APK
-          path: output/OUR-MUSIC-V2.0-alpha5.apk
+          name: OUR-MUSIC-V2.0-alpha6-APK
+          path: output/OUR-MUSIC-V2.0-alpha6.apk
           if-no-files-found: error
