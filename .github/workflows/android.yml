@@ -2236,9 +2236,36 @@ jobs:
           name: OUR-MUSIC-native-relink
           path: native-relink/
           if-no-files-found: error
+      - name: Integrate opt-in Wear OS companion
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,shutil
+          root=Path("source/OUR-MUSIC");base=root/"app/src/main/java/com/ourmusic/player"
+          shutil.copyfile("engine/src/main/java/com/ourmusic/player/WearControlService.java",base/"WearControlService.java")
+          p=base/"MainActivity.java";s=p.read_text()
+          old='section("네이티브 오디오");'
+          assert s.count(old)==1,old
+          p.write_text(s.replace(old,'section("Wear OS");page.addView(button("워치 리모컨 연동",()->WearControlService.settings(this)));'+old,1))
+          p=root/"app/src/main/AndroidManifest.xml";s=p.read_text()
+          old="</application>"
+          assert s.count(old)==1,old
+          service='<service android:name=".WearControlService" android:exported="true"><intent-filter><action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED"/><data android:scheme="wear" android:host="*" android:path="/ourmusic/command"/></intent-filter></service>'
+          p.write_text(s.replace(old,service+old,1))
+          p=root/"app/build.gradle";s=p.read_text()
+          match=re.search(r'applicationId\s*(?:=\s*)?[\'"]([\w.]+)[\'"]',s)
+          assert match,"App ID not found"
+          appid=match.group(1)
+          old="dependencies {"
+          assert s.count(old)==1,old
+          p.write_text(s.replace(old,old+'\n    implementation "com.google.android.gms:play-services-wearable:19.0.0"',1))
+          shutil.copytree("engine/wear",root/"wear",dirs_exist_ok=True)
+          (root/"wear/build.gradle").write_text("plugins { id 'com.android.application' }\nandroid { namespace 'com.ourmusic.wear'; compileSdk 35\n defaultConfig { applicationId '"+appid+"'; minSdk 26; targetSdk 35; versionCode 127; versionName '2.0-alpha11' }\n compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }\n}\ndependencies { implementation 'com.google.android.gms:play-services-wearable:19.0.0' }\n")
+          p=root/"settings.gradle";s=p.read_text();p.write_text(s+"\ninclude ':wear'\n")
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
+        run: gradle :app:assembleRelease :wear:assembleRelease --no-daemon --stacktrace
       - name: Sign and verify registered release identity
         env:
           KEYSTORE_B64: ${{ secrets.OUR_MUSIC_KEYSTORE_B64 }}
@@ -2264,8 +2291,19 @@ jobs:
             exit 1
           fi
           "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha11.apk
+          "$tools/zipalign" -f -p 4 source/OUR-MUSIC/wear/build/outputs/apk/release/wear-release-unsigned.apk "$RUNNER_TEMP/wear-aligned.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-Wear-alpha11.apk "$RUNNER_TEMP/wear-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-Wear-alpha11.apk | tee "$RUNNER_TEMP/wear-certs.txt"
+          watch_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/wear-certs.txt")"
+          [[ "${watch_cert,,}" == "${EXPECTED_SHA256,,}" ]] || { echo "Wear certificate mismatch"; exit 1; }
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-Wear-alpha11.apk
       - uses: actions/upload-artifact@v4
         with:
           name: OUR-MUSIC-V2.0-alpha11-APK
           path: output/OUR-MUSIC-V2.0-alpha11.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OUR-MUSIC-Wear-alpha11-APK
+          path: output/OUR-MUSIC-Wear-alpha11.apk
           if-no-files-found: error
