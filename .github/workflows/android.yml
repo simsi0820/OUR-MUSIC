@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V2.0 Spotify catalog search APK
+name: Build OUR MUSIC V2.1 UI rebuild preview APK
 on:
   push:
     paths:
@@ -2225,6 +2225,129 @@ jobs:
           }
           ''',encoding="utf-8")
           PY
+      - name: Apply V2.1 independent music-first UI and playback tools
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root=Path("source/OUR-MUSIC")
+          base=root/"app/src/main/java/com/ourmusic/player"
+          p=root/"app/build.gradle";g=p.read_text()
+          assert g.count("versionCode 121; versionName '2.0'")==1
+          p.write_text(g.replace("versionCode 121; versionName '2.0'","versionCode 122; versionName '2.1'"))
+          p=base/"MainActivity.java";s=p.read_text()
+          s=s.replace("OUR MUSIC · V2.0","OUR MUSIC · V2.1")
+          def body(signature,code):
+              global s
+              matches=list(re.finditer(signature,s))
+              assert len(matches)==1,(signature,len(matches))
+              a=matches[0].end()-1
+              depth=0
+              for t in re.finditer(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*[\s\S]*?\*/|[{}]',s[a:]):
+                  if t.group()=="{":depth+=1
+                  if t.group()=="}":
+                      depth-=1
+                      if depth==0:
+                          b=a+t.start()
+                          s=s[:a+1]+"\n"+code+"\n    "+s[b:]
+                          return
+              raise ValueError(signature)
+          # No change to navigation lens, glass optics, media service or existing audio processors.
+          anchor="private void home(){"
+          assert s.count(anchor)==1
+          s=s.replace(anchor,r'''private final android.os.Handler sleepClock=new android.os.Handler(android.os.Looper.getMainLooper());
+              private long sleepDeadline=0L;
+              private final Runnable sleepStop=()->{
+                  sleepDeadline=0;
+                  if(controller!=null)controller.pause();
+              };
+              private void sleepMenu(){
+                  String remaining=sleepDeadline>android.os.SystemClock.elapsedRealtime()?" · "+((sleepDeadline-android.os.SystemClock.elapsedRealtime()+59999)/60000)+"분 남음":"";
+                  new AlertDialog.Builder(this).setTitle("취침 타이머"+remaining)
+                      .setItems(new String[]{"15분","30분","45분","60분","90분","끄기"},(d,i)->{
+                          sleepClock.removeCallbacks(sleepStop);
+                          int[] mins={15,30,45,60,90};
+                          if(i==5){sleepDeadline=0;toast("취침 타이머 해제");return;}
+                          long delay=mins[i]*60000L;sleepDeadline=android.os.SystemClock.elapsedRealtime()+delay;
+                          sleepClock.postDelayed(sleepStop,delay);toast(mins[i]+"분 후 일시정지");
+                      }).setNegativeButton("닫기",null).show();
+              }
+              private void collectionMenu(){
+                  new AlertDialog.Builder(this).setTitle("보관함")
+                    .setItems(new String[]{"모든 곡","아티스트","좋아요","음악 가져오기"},(d,i)->{
+                       if(i==3){pick();return;}
+                       ArrayList<Track> items=new ArrayList<>(i==2?favorites.values():library);
+                       if(i==1){
+                           java.util.TreeMap<String,ArrayList<Track>> artists=new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+                           for(Track t:items){String name=t.artist==null||t.artist.trim().isEmpty()?"알 수 없는 아티스트":t.artist;ArrayList<Track> songs=artists.get(name);if(songs==null){songs=new ArrayList<>();artists.put(name,songs);}songs.add(t);}
+                           ArrayList<String> names=new ArrayList<>(artists.keySet());
+                           if(names.isEmpty()){toast("보관함에 음악이 없습니다.");return;}
+                           new AlertDialog.Builder(this).setTitle("아티스트").setItems(names.toArray(new String[0]),(x,j)->collectionTracks(names.get(j),artists.get(names.get(j)))).setNegativeButton("닫기",null).show();
+                       }else collectionTracks(i==2?"좋아요":"모든 곡",items);
+                    }).setNegativeButton("닫기",null).show();
+              }
+              private void collectionTracks(String heading,ArrayList<Track> songs){
+                  if(songs.isEmpty()){toast("표시할 음악이 없습니다.");return;}
+                  songs.sort((a,b)->String.CASE_INSENSITIVE_ORDER.compare(a.title,b.title));
+                  ArrayList<String> labels=new ArrayList<>();for(Track t:songs)labels.add(t.title+" · "+t.artist);
+                  new AlertDialog.Builder(this).setTitle(heading+" · "+songs.size()+"곡")
+                    .setItems(labels.toArray(new String[0]),(d,i)->play(songs,i))
+                    .setNeutralButton("셔플 재생",(d,w)->{java.util.Collections.shuffle(songs);play(songs,0);})
+                    .setNegativeButton("닫기",null).show();
+              }
+              private void home(){''',1)
+          body(r"private\s+void\s+home\(\)\s*\{",'''        title("홈","오늘 듣고 싶은 음악");
+                  gap(page,8);
+                  LinearLayout actions=horizontal();
+                  actions.addView(button("음악 검색",()->select(1,true)),new LinearLayout.LayoutParams(0,dp(52),1));
+                  actions.addView(button("보관함",this::collectionMenu),new LinearLayout.LayoutParams(0,dp(52),1));
+                  page.addView(actions);gap(page,16);
+                  ArrayList<Track> quick=new ArrayList<>(favorites.values());
+                  for(Track t:library){if(quick.size()>=12)break;if(!quick.contains(t))quick.add(t);}
+                  section("빠른 재생");
+                  if(quick.isEmpty())page.addView(button("기기에서 음악 가져오기",this::pick));
+                  else speedGrid(quick);
+                  gap(page,18);section("음악 탐색");
+                  page.addView(button("공개 라이선스 음원 검색",()->select(1,true)));
+                  gap(page,8);page.addView(button("보관함 셔플 재생",()->{ArrayList<Track> tracks=new ArrayList<>(library);if(tracks.isEmpty()){toast("먼저 음악을 추가하세요.");return;}java.util.Collections.shuffle(tracks);play(tracks,0);}));
+                  gap(page,16);section("도구");
+                  page.addView(button("취침 타이머",this::sleepMenu));
+                  gap(page,12);page.addView(button("Spotify 공식 연결",()->{query="";select(1,true);}));''')
+          body(r"private\s+void\s+browse\(\)\s*\{",'''        title("둘러보기","보관함과 온라인 음악");
+                  section("컬렉션");
+                  page.addView(button("아티스트 · 좋아요 · 전체 곡",this::collectionMenu));
+                  gap(page,12);
+                  if(!favorites.isEmpty()){section("좋아하는 곡");speedGrid(new ArrayList<>(favorites.values()));}
+                  gap(page,16);section("온라인 음악");
+                  page.addView(button("공개 음원 검색",()->select(1,true)));
+                  gap(page,8);page.addView(txt("사용 허가된 음원을 검색하고 재생합니다.",13,MUTED,false));''')
+          body(r"private\s+void\s+searchMusic\(\)\s*\{",'''        if(query.trim().isEmpty()){toast("검색어를 입력하세요");return;}
+                  online();''')
+          body(r"private\s+void\s+search\(\)\s*\{",'''        title("검색","곡명 · 아티스트");
+                  EditText input=new EditText(this);input.setSingleLine(true);input.setTextColor(WHITE);input.setHintTextColor(MUTED);
+                  input.setHint("어떤 음악을 듣고 싶나요?");input.setText(query);input.setTextSize(16);input.setBackground(glass(20,false));pad(input,14,10);
+                  page.addView(input,new LinearLayout.LayoutParams(-1,dp(54)));gap(page,10);
+                  page.addView(button("공개 음원 검색",()->{query=input.getText().toString().trim();searchMusic();}));
+                  input.setOnEditorActionListener((v,id,e)->{query=input.getText().toString().trim();searchMusic();return true;});
+                  gap(page,16);section("온라인 검색 결과");page.addView(txt(searchStatus,13,MUTED,false));rows(new ArrayList<>(results));
+                  gap(page,16);section("기기 음악");ArrayList<Track> local=new ArrayList<>();
+                  for(Track t:library)if((t.title+" "+t.artist).toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT)))local.add(t);
+                  if(local.isEmpty())page.addView(txt("일치하는 기기 음악이 없습니다.",13,MUTED,false));else rows(local);
+                  gap(page,16);section("별도 서비스");
+                  page.addView(button("Spotify 계정 검색",()->{query=input.getText().toString().trim();openSpotifySearch(query);}));
+                  gap(page,8);page.addView(button("Spotify 공유 링크 플레이어",this::spotifySharedLink));
+                  page.addView(txt("Spotify 검색에는 개발자 앱의 이용 권한이 필요합니다.",12,MUTED,false));''')
+          # Retain existing player controls and add timer access without touching liquid glass.
+          start=s.index("private LinearLayout makePlayer(boolean wide){")
+          end=s.index("private final HashMap<String,Track> currentQueue",start)
+          player=s[start:end]
+          anchor="footer.addView(lyricKey,"
+          if anchor in player:
+              i=player.index(anchor)
+              player=player[:i]+'footer.addView(button("타이머",this::sleepMenu),new LinearLayout.LayoutParams(0,dp(42),1));\n        '+player[i:]
+              s=s[:start]+player+s[end:]
+          p.write_text(s,encoding="utf-8")
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -2245,16 +2368,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.1.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.1.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V2.0-APK
-          path: output/OUR-MUSIC-V2.0.apk
+          name: OUR-MUSIC-V2.1-APK
+          path: output/OUR-MUSIC-V2.1.apk
           if-no-files-found: error
