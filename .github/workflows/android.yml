@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.0 signed release APK
+name: Build OUR MUSIC V1.1 signed release APK
 on:
   push:
     paths:
@@ -289,6 +289,70 @@ jobs:
           replace('title("설정","OUR MUSIC · V1.0");','title("설정","OUR MUSIC · V1.0");section("음원과 연결");page.addView(button("재생 경로 및 음원 우선순위",this::connectionSettings));page.addView(txt("곡을 길게 눌러 동일 곡의 기기 파일 또는 공식 서비스 링크를 연결하세요. 서비스 로그인은 공식 앱/웹에서 진행되며 OUR MUSIC 계정 연동은 아직 지원하지 않습니다.",13,MUTED,false));gap(page,10);')
           p.write_text(s)
           PY
+      - name: Apply V1.1 in-app official playback
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC")
+          p=root/"app/build.gradle"
+          s=p.read_text()
+          assert s.count("versionCode 100; versionName '1.0'")==1
+          p.write_text(s.replace("versionCode 100; versionName '1.0'","versionCode 101; versionName '1.1'"))
+          base=root/"app/src/main/java/com/ourmusic/player"
+          p=base/"MainActivity.java"
+          s=p.read_text()
+          start=s.index("              private void officialVideo(") if "              private void officialVideo(" in s else s.index("private void officialVideo(")
+          end=s.index("private void linkLocal(",start)
+          s=s[:start]+'''private void officialVideo(YouTubeCatalog.Item item){
+                  if(adFreeOnly)return;
+                  if(controller!=null)controller.pause();
+                  startActivity(new Intent(this,StreamingActivity.class).putExtra("video_id",item.id).putExtra("track_title",android.text.Html.fromHtml(item.title,android.text.Html.FROM_HTML_MODE_LEGACY).toString()).putExtra("track_artist",item.channel));
+              }
+              private void openMusic(YouTubeCatalog.Item item){
+                  if(adFreeOnly)return;
+                  if(sources().getBoolean("prefer_local",true)){Track t=linkedLocal(item);if(t!=null){play(Collections.singletonList(t),0);return;}}
+                  officialVideo(item);
+              }
+              '''+s[end:]
+          s=s.replace("OUR MUSIC · V1.0","OUR MUSIC · V1.1")
+          s=s.replace('TextView artist=txt(item.channel,11,WHITE,false);','TextView artist=txt(item.channel+" · YouTube",11,WHITE,false);')
+          s=s.replace('"기본 재생 경로 · "+("music".equals(route())?"YouTube Music":"YouTube")','"기본 재생 · 앱 내부 YouTube"')
+          a=s.index('if(i==0)new AlertDialog.Builder(this).setTitle("재생 경로")')
+          b=s.index('else if(i==1)',a)
+          s=s[:a]+'''if(i==0)new AlertDialog.Builder(this).setTitle("재생 경로").setMessage("곡을 누르면 OUR MUSIC 내부의 공식 YouTube 영상 플레이어가 열립니다. 외부 서비스는 직접 선택할 때만 열립니다.").setPositiveButton("확인",null).show();
+                      '''+s[b:]
+          a=s.index('private void sourcePicker(YouTubeCatalog.Item item)')
+          b=s.index('private void connectionSettings()',a)
+          s=s[:a]+'''private void sourcePicker(YouTubeCatalog.Item item){
+                  new AlertDialog.Builder(this).setTitle(item.title).setItems(new String[]{"앱 안에서 재생","기기 음원 연결","TIDAL 동일 곡 링크 연결","Qobuz 동일 곡 링크 연결","연결한 TIDAL 곡 열기","연결한 Qobuz 곡 열기"},(d,i)->{
+                      if(i==0)officialVideo(item);else if(i==1)linkLocal(item);else if(i==2||i==3)linkService(item,i==2?"tidal":"qobuz");else{
+                          String service=i==4?"tidal":"qobuz";String url=sources().getString(service+":"+item.id,"");if(validServiceLink(url,service)){if(controller!=null)controller.pause();open(url);}else toast("먼저 공식 곡 링크를 연결하세요");
+                      }
+                  }).show();
+              }
+              '''+s[b:]
+          p.write_text(s)
+          p=base/"StreamingActivity.java"
+          s=p.read_text()
+          old='        button("‹ OUR MUSIC",this::finish);TextView title=text("공식 스트리밍",28);'
+          assert s.count(old)==1
+          s=s.replace(old,'''        String direct=videoId(getIntent().getStringExtra("video_id")==null?"":getIntent().getStringExtra("video_id"));
+                  if(direct!=null){
+                      layout.setBackgroundColor(0xff101012);
+                      button("‹ OUR MUSIC",this::finish);
+                      String track=getIntent().getStringExtra("track_title"),artist=getIntent().getStringExtra("track_artist");
+                      TextView heading=text(track==null?"현재 음악":track,25);heading.setTypeface(Typeface.DEFAULT,Typeface.BOLD);layout.addView(heading);
+                      layout.addView(text((artist==null?"":artist+" · ")+"YouTube 공식 플레이어",14));
+                      status=text("플레이어의 재생 버튼을 눌러 주세요.",13);layout.addView(status);
+                      holder=new LinearLayout(this);holder.setOrientation(LinearLayout.VERTICAL);layout.addView(holder);
+                      Runnable show=()->showPlayer("https://www.youtube.com/embed/"+direct+"?playsinline=1","https://www.youtube.com/watch?v="+direct,"YouTube 공식 영상 · 광고 및 지역 제한 적용");
+                      button("플레이어 다시 열기",show);
+                      button("YouTube에서 직접 열기",()->external("https://www.youtube.com/watch?v="+direct));
+                      show.run();return;
+                  }
+                  button("‹ OUR MUSIC",this::finish);TextView title=text("공식 스트리밍",28);''',1)
+          p.write_text(s)
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -309,16 +373,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.0.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.0.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.1.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.1.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.0.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.0-APK
-          path: output/OUR-MUSIC-V1.0.apk
+          name: OUR-MUSIC-V1.1-APK
+          path: output/OUR-MUSIC-V1.1.apk
           if-no-files-found: error
