@@ -104,7 +104,7 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         for(j in 0 until childCount) {
             val v=getChildAt(j) as TextView
             v.isSelected=j==i
-            v.setTextColor(if(j==i)Color.WHITE else 0xffb8b8c2.toInt())
+            v.setTextColor(if(j==i)0xff81baff.toInt() else 0xffa2aab6.toInt())
         }
     }
     override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int) {
@@ -158,7 +158,7 @@ class GlassNavView(context: Context) : LinearLayout(context) {
         shellPath.reset();shellPath.addRoundRect(rim,dp(28f),dp(28f),Path.Direction.CW)
         drawBackdrop(c,shellPath,1f)
         pen.style=Paint.Style.FILL
-        pen.shader=LinearGradient(0f,rim.top,width.toFloat(),rim.bottom,intArrayOf(0x8434343d.toInt(),0x80202027.toInt(),0x8436363f.toInt()),null,Shader.TileMode.CLAMP)
+        pen.shader=LinearGradient(0f,rim.top,width.toFloat(),rim.bottom,intArrayOf(0x841d293a.toInt(),0x8012161e.toInt(),0x84212d40.toInt()),null,Shader.TileMode.CLAMP)
         c.drawRoundRect(rim,dp(28f),dp(28f),pen)
         pen.shader=null;pen.style=Paint.Style.STROKE;pen.strokeWidth=dp(1f);pen.color=0x43ffffff
         c.drawRoundRect(rim,dp(28f),dp(28f),pen)
