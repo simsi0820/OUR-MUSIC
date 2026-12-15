@@ -1,0 +1,40 @@
+name: Build OUR MUSIC 0.9 APK
+on:
+  push:
+    paths:
+      - 'OUR-MUSIC-0.9-Lyrics.zip'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and extract source
+        run: |
+          echo "58bb7fd2733fb471024fda23c78e091f6ce21431be5b9e38fb25f5f9ce00e79f  OUR-MUSIC-0.9-Lyrics.zip" | sha256sum -c -
+          unzip -q OUR-MUSIC-0.9-Lyrics.zip -d source
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Compile and package APK
+        working-directory: source/OUR-MUSIC
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Verify APK signature
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify source/OUR-MUSIC/app/build/outputs/apk/debug/app-debug.apk
+          mkdir -p output
+          cp source/OUR-MUSIC/app/build/outputs/apk/debug/app-debug.apk output/OUR-MUSIC.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OUR-MUSIC-APK
+          path: output/OUR-MUSIC.apk
+          if-no-files-found: error
