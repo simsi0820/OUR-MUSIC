@@ -99,6 +99,14 @@ class MainActivity : ComponentActivity() {
     }
     private lateinit var providers: ProviderStore
     private lateinit var registry: ProviderRegistry
+    private lateinit var tidalAccount:TidalAccountManager
+    private val tidalLogin=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result ->
+        if(::tidalAccount.isInitialized)tidalAccount.complete(result.data)
+    }
+    private fun startTidalLogin(clientId:String){
+        val login=tidalAccount.begin(clientId) ?: return
+        try{tidalLogin.launch(login)}catch(_:Exception){tidalAccount.launchFailed()}
+    }
     private val networkPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
         if(uri!=null)try {
             val c=contentResolver.openInputStream(uri)?.use { ProviderConfigCodec.decode(it) } ?: error("파일을 열 수 없습니다.")
@@ -143,6 +151,7 @@ class MainActivity : ComponentActivity() {
         loadSongs()
         providers=ProviderStore(applicationContext)
         registry=ProviderRegistry(providers)
+        tidalAccount=TidalAccountManager.get(applicationContext)
         favorites.addAll(getSharedPreferences("library", MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet())
         connection = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         connection.addListener({
@@ -391,7 +400,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     if(!registry.module(provider).capabilities.catalogSearch){
-                                        item{EmptyCard("공식 앱에서 재생",provider.label+"의 계정 연결 및 내장 재생 권한은 현재 제공되지 않습니다.","공식 앱 열기",{openOfficial(registry.module(provider).openHome())})}
+                                        item{EmptyCard("공식 앱에서 재생",if(provider==SourceProvider.TIDAL)tidalAccount.status+" · 내장 재생 권한은 별도입니다." else provider.label+"의 계정 연결 및 내장 재생 권한은 현재 제공되지 않습니다.","공식 앱 열기",{openOfficial(registry.module(provider).openHome())})}
                                     }else {
                                         item {
                                             Text("YouTube Data API · 공개 검색",style=MaterialTheme.typography.bodySmall,color=Color(0xffadb3bc))
@@ -461,7 +470,7 @@ class MainActivity : ComponentActivity() {
 
             }
         }
-        if(settings)ProviderSettings(this,providers,registry,onImport={networkPicker.launch(arrayOf("*/*"))},onConf={confExport.launch("provider.conf")},onZip={zipExport.launch("OUR-MUSIC-provider.zip")},onDismiss={settings=false},onMusic={openOfficial("https://music.youtube.com/")},onExternal={url->openOfficial(url)})
+        if(settings)ProviderSettings(this,providers,registry,tidalAccount,::startTidalLogin,onImport={networkPicker.launch(arrayOf("*/*"))},onConf={confExport.launch("provider.conf")},onZip={zipExport.launch("OUR-MUSIC-provider.zip")},onDismiss={settings=false},onMusic={openOfficial("https://music.youtube.com/")},onExternal={url->openOfficial(url)})
     }
     @Composable private fun ActionTile(icon:String,title:String,sub:String,onClick:()->Unit){
         Surface(onClick=onClick,modifier=Modifier.width(158.dp),shape=RoundedCornerShape(18.dp),color=Color(0xff1c2026),border=BorderStroke(1.dp,Color(0xff2a3038))){
@@ -620,5 +629,6 @@ class MainActivity : ComponentActivity() {
         },confirmButton={TextButton(onClick={queueOpen=false}){Text("닫기")}})
     }
     private fun clock(ms:Long):String { val sec=ms/1000;return "%d:%02d".format(sec/60,sec%60) }
+    override fun onResume(){super.onResume();if(::tidalAccount.isInitialized)tidalAccount.refresh()}
     override fun onDestroy(){if(::connection.isInitialized)MediaController.releaseFuture(connection);super.onDestroy()}
 }

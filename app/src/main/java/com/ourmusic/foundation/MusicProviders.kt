@@ -92,7 +92,7 @@ interface SearchableStreamingModule:StreamingModule {
 }
 
 private class OfficialServiceModule(override val provider:SourceProvider,private val homepage:String):StreamingModule {
-    override val capabilities=ModuleCapabilities(false,false,false)
+    override val capabilities=ModuleCapabilities(false,provider==SourceProvider.TIDAL,false)
     override fun openHome()=homepage
 }
 

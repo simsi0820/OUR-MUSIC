@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProviderSettings(
-    context:Context,store:ProviderStore,registry:ProviderRegistry,
+    context:Context,store:ProviderStore,registry:ProviderRegistry,tidalAccount:TidalAccountManager,onTidalConnect:(String)->Unit,
     onImport:()->Unit,onConf:()->Unit,onZip:()->Unit,onDismiss:()->Unit,onMusic:()->Unit,onExternal:(String)->Unit
 ) {
     val scope=rememberCoroutineScope()
@@ -52,7 +52,7 @@ fun ProviderSettings(
                                 RadioButton(selected=selected==p,onClick={selected=p})
                                 Column(Modifier.weight(1f)){
                                     Text(p.label)
-                                    Text(if(registry.module(p).capabilities.catalogSearch)(store.status[p] ?: "공식 검색 API · 미연결") else "공식 앱/웹 열기",style=MaterialTheme.typography.bodySmall)
+                                    Text(if(p==SourceProvider.TIDAL)tidalAccount.status else if(registry.module(p).capabilities.catalogSearch)(store.status[p] ?: "공식 검색 API · 미연결") else "공식 앱/웹 열기",style=MaterialTheme.typography.bodySmall)
                                 }
                                 TextButton(onClick={onExternal(registry.module(p).openHome())}){Text("열기")}
                             }
@@ -76,6 +76,9 @@ fun ProviderSettings(
             OutlinedTextField(key,{key=it},label={Text("YouTube Data API 키")},singleLine=true,visualTransformation=PasswordVisualTransformation())
             Text("공개 YouTube 음악 동영상·채널·플레이리스트 검색을 제공합니다. YouTube Music 계정 추천과 내장 오디오 재생은 지원하지 않습니다.",style=MaterialTheme.typography.bodySmall)
             TextButton(onClick=onMusic){Text("YouTube Music 공식 앱/웹 열기")}
+            HorizontalDivider()
+            TidalAccountPanel(context,tidalAccount,onTidalConnect,onOfficialQobuz={onExternal(registry.module(SourceProvider.QOBUZ).openHome())})
+            HorizontalDivider()
             Text("연결 시간 제한 · "+timeout.toInt()+"초")
             Slider(value=timeout,onValueChange={timeout=it},valueRange=3f..30f,steps=26)
             Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
