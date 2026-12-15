@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.0 APK
+name: Build OUR MUSIC V1.0 signed release APK
 on:
   push:
     paths:
@@ -12,6 +12,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      - name: Require registered signing identity
+        env:
+          KEYSTORE_B64: ${{ secrets.OUR_MUSIC_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.OUR_MUSIC_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.OUR_MUSIC_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.OUR_MUSIC_KEY_PASSWORD }}
+          EXPECTED_SHA256: ${{ vars.OUR_MUSIC_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_B64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD EXPECTED_SHA256; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing registered signing configuration: $name. No APK will be published."
+              exit 1
+            fi
+          done
+          [[ "$EXPECTED_SHA256" =~ ^[[:xdigit:]]{64}$ ]] || { echo "::error::Invalid certificate SHA-256 fingerprint"; exit 1; }
       - uses: actions/checkout@v4
       - name: Verify and extract source
         run: |
@@ -273,14 +289,34 @@ jobs:
           replace('title("설정","OUR MUSIC · V1.0");','title("설정","OUR MUSIC · V1.0");section("음원과 연결");page.addView(button("재생 경로 및 음원 우선순위",this::connectionSettings));page.addView(txt("곡을 길게 눌러 동일 곡의 기기 파일 또는 공식 서비스 링크를 연결하세요. 서비스 로그인은 공식 앱/웹에서 진행되며 OUR MUSIC 계정 연동은 아직 지원하지 않습니다.",13,MUTED,false));gap(page,10);')
           p.write_text(s)
           PY
-      - name: Compile and package APK
+      - name: Compile release APK
         working-directory: source/OUR-MUSIC
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
-      - name: Verify APK signature
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+      - name: Sign and verify registered release identity
+        env:
+          KEYSTORE_B64: ${{ secrets.OUR_MUSIC_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.OUR_MUSIC_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.OUR_MUSIC_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.OUR_MUSIC_KEY_PASSWORD }}
+          EXPECTED_SHA256: ${{ vars.OUR_MUSIC_CERT_SHA256 }}
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs source/OUR-MUSIC/app/build/outputs/apk/debug/app-debug.apk
+          set -euo pipefail
+          umask 077
+          keystore="$(mktemp "$RUNNER_TEMP/our-music-key.XXXXXX")"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$keystore"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
-          cp source/OUR-MUSIC/app/build/outputs/apk/debug/app-debug.apk output/OUR-MUSIC-V1.0.apk
+          "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.0.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.0.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
+          if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
+            echo "::error::Signing certificate mismatch. Refusing to publish."
+            exit 1
+          fi
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.0.apk
       - uses: actions/upload-artifact@v4
         with:
           name: OUR-MUSIC-V1.0-APK
