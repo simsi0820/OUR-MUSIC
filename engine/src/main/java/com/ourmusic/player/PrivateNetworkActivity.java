@@ -35,7 +35,7 @@ public final class PrivateNetworkActivity extends Activity {
         status=new TextView(this);
         status.setText("WireGuard · 개인 음악 서버 전용\n사설 네트워크 주소만 보호합니다. 일반 인터넷 및 외부 음원 서비스에는 적용하지 않습니다. 설정 파일은 저장하지 않습니다.");
         root.addView(status);
-        pick=button(root,"설정 파일 가져오기",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),81));
+        pick=button(root,"설정 파일 추가 / 교체 (.conf · ZIP)",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),81));
         connect=button(root,"연결",()->{
             if(pending==null){show("사설 서버 설정을 먼저 가져오세요.");return;}
             Intent permission=VpnService.prepare(this);
@@ -58,11 +58,8 @@ public final class PrivateNetworkActivity extends Activity {
         WORK.execute(()->{
             try(InputStream in=getContentResolver().openInputStream(uri)){
                 if(engine().getState(TUNNEL)==Tunnel.State.UP){show("먼저 기존 연결을 해제하세요.");return;}
-                pending=null;
                 if(in==null)throw new IOException();
-                ByteArrayOutputStream raw=new ByteArrayOutputStream();byte[] buf=new byte[4096];
-                for(int n;(n=in.read(buf))!=-1;){if(raw.size()+n>65536)throw new IOException();raw.write(buf,0,n);}
-                byte[] bytes=raw.toByteArray();
+                byte[] bytes=readProfile(in);
                 try{
                     String text=new String(bytes,StandardCharsets.UTF_8);
                     StringBuilder clean=new StringBuilder();boolean iface=false;
@@ -84,10 +81,49 @@ public final class PrivateNetworkActivity extends Activity {
                         if(peer.getAllowedIps().isEmpty())throw new IOException();
                         for(InetNetwork net:peer.getAllowedIps())if(!privateRoute(net))throw new IOException();
                     }
-                    pending=config;show("개인 서버 설정 확인 완료 · 연결 버튼을 누르세요.");
+                    pending=config;show("개인 서버 설정 추가 / 교체 완료 · 연결 버튼을 누르세요.");
                 }finally{java.util.Arrays.fill(bytes,(byte)0);}
-            }catch(Exception|LinkageError e){show("가져오기 실패 · 일반 인터넷 VPN, DNS 변경, 압축 파일은 지원하지 않습니다.");}
+            }catch(Exception|LinkageError e){show("가져오기 실패 · 사설 주소만 사용하는 설정 파일 1개가 필요합니다. 일반 인터넷 VPN 및 DNS 변경은 지원하지 않습니다. 기존 설정은 유지됩니다.");}
         });
+    }
+    private static byte[] readLimited(InputStream in,int limit)throws IOException{
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        byte[] buf=new byte[4096];
+        try{
+            for(int n;(n=in.read(buf))!=-1;){
+                if(n>limit-out.size())throw new IOException("Profile too large");
+                out.write(buf,0,n);
+            }
+            return out.toByteArray();
+        }finally{java.util.Arrays.fill(buf,(byte)0);}
+    }
+    /** Read one profile from plain text or a small ZIP. No filesystem extraction. */
+    private static byte[] readProfile(InputStream in)throws IOException{
+        byte[] raw=readLimited(in,262144);
+        if(raw.length<4||raw[0]!=80||raw[1]!=75||raw[2]!=3||raw[3]!=4){
+            if(raw.length>65536){java.util.Arrays.fill(raw,(byte)0);throw new IOException("Profile too large");}
+            return raw;
+        }
+        byte[] chosen=null;
+        try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new ByteArrayInputStream(raw))){
+            int entries=0,remaining=262144;
+            for(java.util.zip.ZipEntry e;(e=zip.getNextEntry())!=null;){
+                if(++entries>16)throw new IOException("Too many entries");
+                byte[] data=readLimited(zip,Math.min(remaining,65536));remaining-=data.length;
+                String name=e.getName();
+                boolean profile=!e.isDirectory()&&!name.startsWith("__MACOSX/")&&name.toLowerCase(java.util.Locale.ROOT).endsWith(".conf");
+                if(profile){
+                    if(chosen!=null){java.util.Arrays.fill(data,(byte)0);throw new IOException("Multiple profiles");}
+                    chosen=data;
+                }else java.util.Arrays.fill(data,(byte)0);
+                zip.closeEntry();
+            }
+            if(chosen==null)throw new IOException("No profile");
+            byte[] result=chosen;chosen=null;return result;
+        }finally{
+            java.util.Arrays.fill(raw,(byte)0);
+            if(chosen!=null)java.util.Arrays.fill(chosen,(byte)0);
+        }
     }
     private static boolean privateRoute(InetNetwork net){
         byte[] a=net.getAddress().getAddress();int mask=net.getMask();
