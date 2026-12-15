@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V2.0 Alpha 8 signed APK
+name: Build OUR MUSIC V2.0 Alpha 9 signed APK
 on:
   push:
     paths:
@@ -2059,7 +2059,7 @@ jobs:
           import shutil
           root=Path("source/OUR-MUSIC")
           base=root/"app/src/main/java/com/ourmusic/player"
-          for name in ("StudioDsp.java","StudioDspProcessor.java","StudioAudioSettings.java","ReplayGainEngine.java"):
+          for name in ("StudioDsp.java","StudioDspProcessor.java","StudioAudioSettings.java","ReplayGainEngine.java","ParametricEqSettings.java","UsbRateEngine.java"):
               shutil.copyfile("engine/src/main/java/com/ourmusic/player/"+name,base/name)
           def edit(p,old,new):
               s=p.read_text()
@@ -2103,6 +2103,22 @@ jobs:
           JAVA
           javac -d "$tmp" engine/src/main/java/com/ourmusic/player/StudioDsp.java "$tmp/StudioDspTest.java"
           java -cp "$tmp" com.ourmusic.player.StudioDspTest
+      - name: Apply V2.0 alpha 9 parametric EQ and USB rate preference
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC");base=root/"app/src/main/java/com/ourmusic/player"
+          def edit(p,old,new):
+              s=p.read_text()
+              assert s.count(old)==1,(str(p),old)
+              p.write_text(s.replace(old,new,1))
+          edit(root/"app/build.gradle","versionCode 124; versionName '2.0-alpha8'","versionCode 125; versionName '2.0-alpha9'")
+          edit(base/"MainActivity.java",'title("설정","OUR MUSIC · V2.0 Alpha 8");','title("설정","OUR MUSIC · V2.0 Alpha 9");page.addView(button("Parametric EQ · 주파수 / Q / 게인",()->ParametricEqSettings.show(this)));')
+          p=base/"PlaybackService.java"
+          edit(p,"private AudioQualityEngine audioQuality;","private AudioQualityEngine audioQuality;\n    private UsbRateEngine usbRate;")
+          edit(p,"audioQuality = new AudioQualityEngine(this, player);","audioQuality = new AudioQualityEngine(this, player);\n        usbRate = new UsbRateEngine(this, player);")
+          edit(p,"public void onDestroy() {","public void onDestroy() { if(usbRate!=null){usbRate.release();usbRate=null;}")
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -2123,16 +2139,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha8.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha8.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha9.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha9.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha8.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha9.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V2.0-alpha8-APK
-          path: output/OUR-MUSIC-V2.0-alpha8.apk
+          name: OUR-MUSIC-V2.0-alpha9-APK
+          path: output/OUR-MUSIC-V2.0-alpha9.apk
           if-no-files-found: error

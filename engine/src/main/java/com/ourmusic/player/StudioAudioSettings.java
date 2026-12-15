@@ -38,6 +38,8 @@ final class StudioAudioSettings {
         CheckBox studio=check(c,box,"스튜디오 DSP 모드",p.getBoolean("studio",false));
         SeekBar[] bands=new SeekBar[StudioDsp.BANDS.length];
         for(int i=0;i<bands.length;i++)bands[i]=slider(c,box,StudioDsp.BANDS[i]+" Hz",-12,6,p.getInt("band"+i,0)," dB");
+        SeekBar width=slider(c,box,"스테레오 폭",0,100,p.getInt("width",100),"%");
+        CheckBox usb=check(c,box,"USB DAC · 원본 샘플레이트 우선 (호환 기기)",p.getBoolean("usb_match",false));
         SeekBar pre=slider(c,box,"프리앰프",-18,0,p.getInt("preamp",0)," dB");
         SeekBar bal=slider(c,box,"좌우 밸런스",-100,100,p.getInt("balance",0),"%");
         SeekBar cross=slider(c,box,"헤드폰 크로스피드",0,30,p.getInt("crossfeed",0),"%");
@@ -49,6 +51,7 @@ final class StudioAudioSettings {
         new AlertDialog.Builder(c).setTitle("OUR MUSIC · Studio Audio").setView(scroll)
             .setPositiveButton("저장",(d,w)->{
                 SharedPreferences.Editor e=p.edit().putBoolean("studio",studio.isChecked())
+                  .putInt("width",width.getProgress()).putBoolean("usb_match",usb.isChecked())
                   .putInt("preamp",pre.getProgress()-18).putInt("balance",bal.getProgress()-100)
                   .putInt("crossfeed",cross.getProgress()).putBoolean("mono",mono.isChecked())
                   .putBoolean("limiter",limit.isChecked()).putBoolean("replaygain",rg.isChecked()).putBoolean("replaygain_album",album.isChecked());
@@ -59,6 +62,7 @@ final class StudioAudioSettings {
     static void report(Context c){
         AudioManager audio=(AudioManager)c.getSystemService(Context.AUDIO_SERVICE);
         StringBuilder b=new StringBuilder("현재 설정: ").append(enabled(c)?"Studio DSP":"Hi-Res 우선").append("\n");
+        b.append(UsbRateEngine.status).append("\n\n");
         b.append("아래 값은 Android가 보고한 연결 장치의 지원 목록입니다. 현재 실제 출력 포맷이나 비트퍼펙트를 증명하지 않습니다.\n\n");
         if(audio!=null)for(AudioDeviceInfo d:audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)){
             b.append(d.getProductName()).append(" · type ").append(d.getType()).append('\n');

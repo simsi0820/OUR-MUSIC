@@ -41,16 +41,20 @@ final class StudioDspProcessor extends BaseAudioProcessor {
         input.order(ByteOrder.LITTLE_ENDIAN);
         if(frame==null){out.put(input);out.flip();return;}
         int[] gains=new int[StudioDsp.BANDS.length];
+        int[] frequencies=new int[gains.length];double[] qs=new double[gains.length];
         StringBuilder key=new StringBuilder();
         for(int i=0;i<gains.length;i++){
-            gains[i]=prefs.getInt("band"+i,0);key.append(gains[i]).append(',');
+            gains[i]=prefs.getInt("band"+i,0);
+            frequencies[i]=prefs.getInt("freq"+i,StudioDsp.BANDS[i]);qs[i]=prefs.getInt("q"+i,140)/100.0;
+            key.append(gains[i]).append('/').append(frequencies[i]).append('/').append(qs[i]).append(',');
         }
         int preamp=prefs.getInt("preamp",0),balance=prefs.getInt("balance",0),cross=prefs.getInt("crossfeed",0);
         boolean mono=prefs.getBoolean("mono",false),limit=prefs.getBoolean("limiter",true);
         key.append(preamp).append(',').append(balance).append(',').append(cross).append(',').append(mono).append(',').append(limit);
+        int width=prefs.getInt("width",100);key.append(',').append(width);
         String next=key.toString();
         if(dsp==null||!signature.equals(next)){
-            dsp=new StudioDsp(rate,channels,gains,preamp,balance,mono,cross,limit);signature=next;
+            dsp=new StudioDsp(rate,channels,gains,preamp,balance,mono,cross,limit,frequencies,qs,width);signature=next;
         }
         double db=prefs.getBoolean("replaygain",false)?replayGain.selected(prefs.getBoolean("replaygain_album",false)):0;
         double targetGain=Math.pow(10,db/20.0), step=1-Math.exp(-1.0/(0.05*rate));
