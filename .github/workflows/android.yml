@@ -425,9 +425,68 @@ jobs:
                   }catch(Exception e){ui.post(()->{if(destroyed)return;discoveryLoading=false;if(!key.equals(apiKey())||!seed.equals(tasteSeed())){if(tab==0||tab==4)renderPage(false);return;}discoveryTime=System.currentTimeMillis();discoveryStatus=e instanceof IllegalStateException?e.getMessage():"음악 목록 연결 실패";if(tab==0||tab==4)renderPage(false);});}});
               }
               '''+s[b:]
+          import re
+          s,n=re.subn(r'loadDiscovery\(\);\s*if\(discovery\.isEmpty\(\)\)', 'loadDiscovery();\n                  if(discovery.isEmpty())',s,count=1)
+          assert n==1
           replace('loadDiscovery();\n                  if(discovery.isEmpty())','page.addView(txt(tasteSeed().isEmpty()?"인기 음악 · YouTube":"내 취향 · "+tasteSeed()+" · YouTube",13,MUTED,false));gap(page,6);page.addView(button("홈 음악 취향 설정",this::chooseTaste));gap(page,6);loadDiscovery();\n                  if(discovery.isEmpty())')
           replace('final int request=++musicGeneration;final String key=apiKey();','rememberSearch(term);final int request=++musicGeneration;final String key=apiKey();')
           replace('title("설정","OUR MUSIC · V1.2");','title("설정","OUR MUSIC · V1.2");section("백그라운드 재생");page.addView(txt("기기 음악과 허용된 공개 음원은 홈 화면이나 최근 앱에서 나가도 미디어 서비스에서 계속 재생됩니다. 강제 종료 시에는 중지됩니다. YouTube 영상은 화면에 표시될 때만 재생합니다.",13,MUTED,false));section("홈 개인화");page.addView(button("음악 취향 설정 및 초기화",this::chooseTaste));')
+          p.write_text(s)
+          PY
+      - name: Apply V1.2 lyrics-first player layout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          base=Path("source/OUR-MUSIC/app/src/main/java/com/ourmusic/player")
+          p=base/"MainActivity.java";s=p.read_text()
+          a=s.index("    private LinearLayout makePlayer(boolean wide){")
+          b=s.index("    private final HashMap<String,Track> currentQueue",a)
+          s=s[:a]+r'''    private LinearLayout makePlayer(boolean wide){
+                  LinearLayout p=vertical();pad(p,20,8);
+                  p.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff0b0b0d,0xff29292b,0xff09090b}));
+                  LinearLayout info=horizontal();
+                  art=new ImageView(this);art.setScaleType(ImageView.ScaleType.CENTER_CROP);art.setBackground(glass(10,true));art.setClipToOutline(true);
+                  info.addView(art,new LinearLayout.LayoutParams(dp(64),dp(64)));
+                  LinearLayout words=vertical();pad(words,12,0);
+                  nowTitle=txt("재생할 음악 선택",20,WHITE,true);nowTitle.setMaxLines(2);nowTitle.setEllipsize(TextUtils.TruncateAt.END);
+                  nowArtist=txt("OUR MUSIC",15,MUTED,true);nowArtist.setSingleLine();nowArtist.setEllipsize(TextUtils.TruncateAt.END);
+                  words.addView(nowTitle);words.addView(nowArtist);
+                  sourceLabel=txt("",11,MUTED,false);sourceLabel.setSingleLine();words.addView(sourceLabel);
+                  info.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+                  favoriteButton=button("♡",this::favoriteCurrent);info.addView(favoriteButton,new LinearLayout.LayoutParams(dp(46),dp(46)));p.addView(info);
+                  gap(p,14);
+                  lyricsPanel=new LyricsPanel(this,101);lyricsPanel.expandLyrics();p.addView(lyricsPanel,new LinearLayout.LayoutParams(-1,0,1));
+                  gap(p,8);
+                  seek=new SeekBar(this);seek.setMax(1000);seek.setProgressTintList(android.content.res.ColorStateList.valueOf(WHITE));seek.setThumbTintList(android.content.res.ColorStateList.valueOf(WHITE));
+                  seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){tracking=true;}public void onStopTrackingTouch(SeekBar b){if(controller!=null&&controller.getDuration()>0)controller.seekTo(controller.getDuration()*b.getProgress()/1000);tracking=false;tap(b,true);}public void onProgressChanged(SeekBar b,int v,boolean u){}});
+                  p.addView(seek,new LinearLayout.LayoutParams(-1,dp(32)));time=txt("0:00 / 0:00",13,MUTED,true);time.setGravity(Gravity.CENTER);p.addView(time);
+                  LinearLayout controls=horizontal();controls.setGravity(Gravity.CENTER);
+                  controls.addView(miniControl("⏮",()->{if(controller!=null)controller.seekToPrevious();}),new LinearLayout.LayoutParams(0,dp(70),1));
+                  playButton=miniControl("▶",()->{if(controller!=null){if(controller.isPlaying())controller.pause();else if(controller.getMediaItemCount()>0){if(controller.getPlaybackState()==Player.STATE_ENDED)controller.seekTo(0);controller.play();}else play(Collections.singletonList(DEMO),0);}});playButton.setTextSize(38);controls.addView(playButton,new LinearLayout.LayoutParams(0,dp(70),1));
+                  controls.addView(miniControl("⏭",()->{if(controller!=null)controller.seekToNext();}),new LinearLayout.LayoutParams(0,dp(70),1));p.addView(controls);
+                  LinearLayout extras=horizontal();shuffleButton=button("⇄",()->{if(controller!=null)controller.setShuffleModeEnabled(!controller.getShuffleModeEnabled());});repeatButton=button("↻",()->{if(controller!=null)controller.setRepeatMode((controller.getRepeatMode()+1)%3);});
+                  extras.addView(shuffleButton,new LinearLayout.LayoutParams(0,dp(46),1));extras.addView(repeatButton,new LinearLayout.LayoutParams(0,dp(46),1));extras.addView(button("대기열",()->{if(controller==null)return;ArrayList<String> labels=new ArrayList<>();for(int i=0;i<controller.getMediaItemCount();i++){MediaMetadata md=controller.getMediaItemAt(i).mediaMetadata;labels.add((md.title==null?"음악":md.title).toString());}new AlertDialog.Builder(this).setTitle("재생 대기열").setItems(labels.toArray(new String[0]),(d,i)->{controller.seekToDefaultPosition(i);controller.play();}).setNegativeButton("닫기",null).show();}),new LinearLayout.LayoutParams(0,dp(46),1));p.addView(extras);gap(p,10);return p;
+              }
+          '''+s[b:]
+          p.write_text(s)
+          p=base/"LyricsPanel.java";s=p.read_text()
+          s=s.replace("private long position=-1;","private long position=-1; private boolean large=false; private LinearLayout actions;")
+          s=s.replace('TextView title=label("실시간 가사",21);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);addView(title);status=label("재생할 곡을 선택하세요.",13);addView(status);','LinearLayout top=new LinearLayout(a);top.setGravity(Gravity.CENTER_VERTICAL);TextView title=label("실시간 가사",16);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);top.addView(title,new LayoutParams(0,-2,1));TextView options=label("가사 설정 ⋯",13);options.setOnClickListener(v->actions.setVisibility(actions.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));top.addView(options);addView(top);status=label("재생할 곡을 선택하세요.",12);addView(status);')
+          s=s.replace('LinearLayout actions=new LinearLayout(a);','actions=new LinearLayout(a);')
+          s=s.replace('addView(actions);','addView(actions);actions.setVisibility(View.GONE);')
+          s=s.replace('addView(scroll,new LayoutParams(-1,dp(210)));}','addView(scroll,new LayoutParams(-1,dp(240)));}\n    void expandLyrics(){large=true;setBackgroundColor(0x00000000);setPadding(0,0,0,0);scroll.setLayoutParams(new LayoutParams(-1,0,1));reload();}')
+          s=s.replace('l.text,22)','l.text,large?28:21)')
+          s=s.replace('v.setTextColor(0xff85858c);rows.addView(v);','v.setTextColor(0xff77777d);v.setPadding(0,dp(large?13:8),0,dp(large?13:8));v.setLineSpacing(dp(3),1f);rows.addView(v);')
+          s=s.replace('labels.get(last).setTextColor(0xff85858c)','labels.get(last).setTextColor(0xff77777d)')
+          s=s.replace('v.getTop()-scroll.getHeight()/3','v.getTop()-scroll.getHeight()/4')
+          assert "void expandLyrics()" in s and "actions.setVisibility(View.GONE)" in s
+          p.write_text(s)
+          p=base/"StreamingActivity.java";s=p.read_text()
+          s=s.replace('TextView heading=text(track==null?"현재 음악":track,25);','TextView heading=text(track==null?"현재 음악":track,20);heading.setMaxLines(2);heading.setEllipsize(android.text.TextUtils.TruncateAt.END);')
+          s=s.replace('layout.setBackgroundColor(0xff101012);','layout.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff080809,0xff28282a,0xff101012}));layout.setFocusableInTouchMode(true);layout.requestFocus();')
+          old='web.requestFocus();holder.post(()->holder.requestRectangleOnScreen(new android.graphics.Rect(0,0,holder.getWidth(),holder.getHeight()),false));'
+          assert s.count(old)==1
+          s=s.replace(old,'if(getIntent().getStringExtra("video_id")==null){web.requestFocus();holder.post(()->holder.requestRectangleOnScreen(new android.graphics.Rect(0,0,holder.getWidth(),holder.getHeight()),false));}')
           p.write_text(s)
           PY
       - name: Compile release APK
