@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.9.5 signed release APK
+name: Build OUR MUSIC V1.9.6 local UI preview APK
 on:
   push:
     paths:
@@ -1881,6 +1881,79 @@ jobs:
           s=s.replace('.setDuration(open?620:420)','.setDuration(open?360:240)').replace('.setDuration(540)\n                      .setInterpolator(springCurve(6.5f,10.7f))','.setDuration(300)\n                      .setInterpolator(springCurve(6.5f,10.7f))')
           p.write_text(s)
           PY
+      - name: Apply V1.9.6 independent local-first interface
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root=Path("source/OUR-MUSIC")
+          base=root/"app/src/main/java/com/ourmusic/player"
+          p=root/"app/build.gradle"
+          s=p.read_text()
+          assert s.count("versionCode 116; versionName '1.9.5'")==1
+          p.write_text(s.replace("versionCode 116; versionName '1.9.5'","versionCode 117; versionName '1.9.6'"))
+          def method(s, signature, body):
+              matches=list(re.finditer(signature,s))
+              assert len(matches)==1,(signature,len(matches))
+              m=matches[0]
+              a=m.end()-1
+              assert s[a]=="{"
+              depth=0
+              token=re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*[\s\S]*?\*/|[{}]')
+              for t in token.finditer(s,a):
+                  if t.group()=="{": depth+=1
+                  if t.group()=="}":
+                      depth-=1
+                      if depth==0:return s[:a+1]+"\n"+body+"\n    "+s[t.start():]
+              raise ValueError(signature)
+          p=base/"MainActivity.java";s=p.read_text()
+          s=s.replace("OUR MUSIC · V1.9.5","OUR MUSIC · V1.9.6")
+          s=method(s,r"private\s+String\s+apiKey\(\)\s*\{",'        return "";')
+          s=method(s,r"private\s+void\s+configureMusic\(\)\s*\{",'        getSharedPreferences("youtube_config",MODE_PRIVATE).edit().remove("api_key").apply();')
+          s=method(s,r"private\s+void\s+loadDiscovery\(\)\s*\{",'        discovery.clear();')
+          s=method(s,r"private\s+void\s+discoverySection\(\)\s*\{",'        page.addView(txt("기기 음악을 가져와 재생하세요.",13,MUTED,false));')
+          s=method(s,r"private\s+void\s+home\(\)\s*\{",'''        title("홈","OUR MUSIC");
+                  gap(page,12);
+                  ArrayList<Track> quick=new ArrayList<>(favorites.values());
+                  for(Track t:library){if(quick.size()>=12)break;if(!quick.contains(t))quick.add(t);}
+                  section("빠른 재생");
+                  if(quick.isEmpty()){page.addView(txt("아직 추가한 음악이 없습니다.",14,MUTED,false));page.addView(button("음악 가져오기",this::pick));}
+                  else speedGrid(quick);
+                  gap(page,18);section("내 음악");
+                  if(!library.isEmpty())rows(new ArrayList<>(library.subList(0,Math.min(12,library.size()))));
+                  gap(page,12);page.addView(button("전체 음악 검색",()->select(1,true)));''')
+          s=method(s,r"private\s+void\s+browse\(\)\s*\{",'''        title("둘러보기","내 음악 컬렉션");
+                  section("좋아요");
+                  if(favorites.isEmpty())page.addView(txt("좋아하는 곡을 추가하세요.",14,MUTED,false));
+                  else speedGrid(new ArrayList<>(favorites.values()));
+                  gap(page,16);section("전체 곡");
+                  if(library.isEmpty())page.addView(button("음악 가져오기",this::pick));
+                  else rows(new ArrayList<>(library));''')
+          s=method(s,r"private\s+void\s+searchMusic\(\)\s*\{",'        renderPage(false);')
+          s=method(s,r"private\s+void\s+search\(\)\s*\{",'''        title("검색","곡명 또는 아티스트");
+                  EditText input=new EditText(this);input.setSingleLine(true);input.setTextColor(WHITE);
+                  input.setHintTextColor(MUTED);input.setHint("내 음악 검색");input.setText(query);
+                  input.setTextSize(16);input.setBackground(glass(20,false));pad(input,14,10);
+                  page.addView(input,new LinearLayout.LayoutParams(-1,dp(54)));gap(page,10);
+                  page.addView(button("검색",()->{query=input.getText().toString().trim();searchMusic();}));
+                  input.setOnEditorActionListener((v,id,e)->{query=input.getText().toString().trim();searchMusic();return true;});
+                  section("검색 결과");
+                  ArrayList<Track> local=new ArrayList<>();
+                  for(Track t:library)if((t.title+" "+t.artist).toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT)))local.add(t);
+                  if(local.isEmpty())page.addView(txt("일치하는 음악이 없습니다.",14,MUTED,false));
+                  else rows(local);''')
+          s=method(s,r"private\s+void\s+connectionSettings\(\)\s*\{",'''        new AlertDialog.Builder(this).setTitle("음원 관리")
+                      .setMessage("기기 파일을 사용합니다. YouTube 검색 API는 이 화면에서 사용하지 않습니다.")
+                      .setPositiveButton("파일 가져오기",(d,w)->pick())
+                      .setNegativeButton("닫기",null).show();''')
+          s=s.replace('section("홈 개인화");page.addView(button("음악 취향 설정 및 초기화",this::chooseTaste));','')
+          s=s.replace('getSharedPreferences("youtube_config",MODE_PRIVATE).getString("api_key","")','""')
+          # The navigation lens, glass shells and playback/DSP implementation are intentionally untouched.
+          p.write_text(s,encoding="utf-8")
+          p=base/"StreamingActivity.java";s=p.read_text()
+          s=method(s,r"private\s+String\s+apiKey\(\)\s*\{",'        return "";')
+          p.write_text(s,encoding="utf-8")
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -1901,16 +1974,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.5.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.5.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.6.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.6.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.5.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.6.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.9.5-APK
-          path: output/OUR-MUSIC-V1.9.5.apk
+          name: OUR-MUSIC-V1.9.6-APK
+          path: output/OUR-MUSIC-V1.9.6.apk
           if-no-files-found: error
