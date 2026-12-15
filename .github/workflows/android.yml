@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V2.0 Alpha 4 signed APK
+name: Build OUR MUSIC V2.0 Alpha 5 signed APK
 on:
   push:
     paths:
@@ -2000,6 +2000,28 @@ jobs:
           p=root/"app/src/main/AndroidManifest.xml"
           edit(p,'<activity android:name=".MainActivity"','<activity android:name=".LocalAudioToolsActivity" android:exported="false"/>\n        <activity android:name=".MainActivity"')
           PY
+      - name: Apply V2.0 alpha 5 local neural audio
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          root=Path("source/OUR-MUSIC")
+          base=root/"app/src/main/java/com/ourmusic/player"
+          for name in ("LocalPcmDecoder.java","NeuralAudioEngine.java","NeuralAudioActivity.java"):
+              shutil.copyfile("engine/src/main/java/com/ourmusic/player/"+name,base/name)
+          def edit(p,old,new):
+              s=p.read_text()
+              assert s.count(old)==1,(str(p),old)
+              p.write_text(s.replace(old,new,1))
+          p=root/"app/build.gradle"
+          edit(p,"versionCode 120; versionName '2.0-alpha4'","versionCode 121; versionName '2.0-alpha5'")
+          edit(p,"dependencies {","dependencies {\n    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.26.0'")
+          edit(base/"MainActivity.java",'title("설정","OUR MUSIC · V2.0 Alpha 4");','title("설정","OUR MUSIC · V2.0 Alpha 5");section("AI 음악 연구실");page.addView(button("AI 박자 분석 · 보컬/반주 추출",()->startActivity(new android.content.Intent(this,NeuralAudioActivity.class))));')
+          p=root/"app/src/main/AndroidManifest.xml"
+          edit(p,'<activity android:name=".LocalAudioToolsActivity"','<activity android:name=".NeuralAudioActivity" android:exported="false"/>\n        <activity android:name=".LocalAudioToolsActivity"')
+          PY
+      - name: Prepare and verify licensed neural audio models
+        run: bash engine/fetch_models.sh source/OUR-MUSIC/app/src/main/assets/models
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -2020,16 +2042,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha4.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha4.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha5.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha5.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha4.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha5.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V2.0-alpha4-APK
-          path: output/OUR-MUSIC-V2.0-alpha4.apk
+          name: OUR-MUSIC-V2.0-alpha5-APK
+          path: output/OUR-MUSIC-V2.0-alpha5.apk
           if-no-files-found: error
