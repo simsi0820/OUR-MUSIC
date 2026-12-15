@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.9.3 signed release APK
+name: Build OUR MUSIC V1.9.4 signed release APK
 on:
   push:
     paths:
@@ -1639,6 +1639,163 @@ jobs:
           rep(old,'if(animate&&motionEnabled()){resetMotion(page);page.setAlpha(.58f);page.setTranslationY(dp(12));page.setScaleX(.98f);page.setScaleY(.98f);page.animate().setUpdateListener(null).alpha(1).translationY(0).scaleX(1).scaleY(1).setDuration(480).setInterpolator(springCurve(6.4f,10.8f)).withEndAction(this::refreshGlass).start();}')
           p.write_text(s)
           PY
+      - name: Apply V1.9.4 magnetic liquid glass navigation
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC");base=root/"app/src/main/java/com/ourmusic/player"
+          p=root/"app/build.gradle";s=p.read_text()
+          assert s.count("versionCode 114; versionName '1.9.3'")==1
+          p.write_text(s.replace("versionCode 114; versionName '1.9.3'","versionCode 115; versionName '1.9.4'"))
+          p=base/"MainActivity.java";s=p.read_text()
+          assert s.count("OUR MUSIC · V1.9.3")==1
+          s=s.replace("OUR MUSIC · V1.9.3","OUR MUSIC · V1.9.4")
+          a=s.index("private class SwipeNav extends LinearLayout")
+          b=s.index("private class NavGlyph extends View",a)
+          s=s[:a]+r'''private class SwipeNav extends LinearLayout {
+                  float lens=-1,downX,downY,dragX,velocity=0,bulge=0,stretch=0,tail=0;
+                  long dragAt=0;int hover=-1;boolean dragging=false;
+                  android.animation.ValueAnimator motion;
+                  final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+                  final Path gel=new Path();final RectF bounds=new RectF();
+                  Bitmap backdrop;android.graphics.BitmapShader optics;
+                  final android.graphics.Matrix opticalMatrix=new android.graphics.Matrix();
+                  SwipeNav(){super(MainActivity.this);setOrientation(HORIZONTAL);setGravity(Gravity.CENTER);setWillNotDraw(false);setClipChildren(false);setClipToPadding(false);pad(this,3,3);}
+                  float cell(){return (getWidth()-getPaddingLeft()-getPaddingRight())/5f;}
+                  float center(int n){return getPaddingLeft()+cell()*(n+.5f);}
+                  int index(float x){return Math.max(0,Math.min(4,(int)((x-getPaddingLeft())/Math.max(1,cell()))));}
+                  @Override protected void onSizeChanged(int w,int h,int ow,int oh){super.onSizeChanged(w,h,ow,oh);if(motion!=null)motion.cancel();lens=activeIndex()<0?-1:center(activeIndex());bulge=stretch=tail=0;magnet();}
+                  @Override protected void onDetachedFromWindow(){if(motion!=null)motion.cancel();optics=null;backdrop=null;super.onDetachedFromWindow();}
+                  void overflow(boolean enable){
+                      if(navShell==null)return;
+                      if(enable){
+                          // The glass pill must be able to rise beyond the normal bar silhouette.
+                          android.view.ViewParent node=getParent();
+                          while(node instanceof ViewGroup){
+                              ViewGroup group=(ViewGroup)node;group.setClipChildren(false);group.setClipToPadding(false);
+                              if(group==stage)break;node=group.getParent();
+                          }
+                          navShell.setClipToOutline(false);
+                          for(int i=0;i<navShell.getChildCount();i++){
+                              final View child=navShell.getChildAt(i);
+                              if(child==this||child instanceof ViewGroup)continue;
+                              child.setOutlineProvider(new android.view.ViewOutlineProvider(){public void getOutline(View v,android.graphics.Outline outline){outline.setRoundRect(0,0,v.getWidth(),v.getHeight(),Math.min(v.getHeight()/2f,dp(30)));}});
+                              child.setClipToOutline(true);
+                          }
+                      }else navShell.setClipToOutline(true);
+                  }
+                  void capture(){
+                      optics=null;backdrop=null;
+                      if(host==null||host.getWidth()==0||getWidth()==0||!motionEnabled())return;
+                      try{
+                          int w=getWidth()+dp(36),h=getHeight()+dp(36);
+                          Bitmap bm=Bitmap.createBitmap(Math.max(1,w/2),Math.max(1,h/2),Bitmap.Config.ARGB_8888);
+                          Canvas sample=new Canvas(bm);sample.drawColor(0xff15151a);sample.scale(.5f,.5f);
+                          int[] hxy=new int[2],nxy=new int[2];host.getLocationInWindow(hxy);getLocationInWindow(nxy);
+                          sample.translate(hxy[0]-nxy[0]+dp(18),hxy[1]-nxy[1]+dp(18));host.draw(sample);
+                          backdrop=bm;optics=new android.graphics.BitmapShader(bm,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
+                      }catch(RuntimeException ignored){optics=null;backdrop=null;}
+                  }
+                  void magnet(){
+                      float amount=Math.max(0,Math.min(1.25f,bulge));
+                      for(int i=0;i<getChildCount();i++){
+                          View v=getChildAt(i);float dx=lens-center(i);
+                          float distance=Math.abs(dx)/Math.max(1,cell());
+                          float influence=(float)Math.exp(-distance*distance*3.5f)*amount;
+                          v.setTranslationX(Math.max(-dp(12),Math.min(dp(12),dx*.44f*influence)));
+                          v.setTranslationY(-dp(4)*influence);
+                          v.setScaleX(1f+.21f*influence);v.setScaleY(1f+.21f*influence);
+                      }
+                      invalidate();
+                  }
+                  void settle(){
+                      if(motion!=null)motion.cancel();
+                      int selected=activeIndex();
+                      if(selected<0){lens=-1;bulge=stretch=tail=0;magnet();overflow(false);return;}
+                      float end=center(selected);
+                      if(lens<0||getWidth()==0||!motionEnabled()){lens=end;bulge=stretch=tail=0;magnet();overflow(false);return;}
+                      final float start=lens,startBulge=bulge,startStretch=stretch,startTail=tail;
+                      final float kick=Math.min(1.25f,.5f+Math.abs(end-start)/Math.max(1,cell())*.26f+Math.abs(velocity)*.04f);
+                      if(optics==null)capture();overflow(true);
+                      motion=android.animation.ValueAnimator.ofFloat(0f,1f);motion.setDuration(650);motion.setInterpolator(new android.view.animation.LinearInterpolator());
+                      motion.addUpdateListener(anim->{
+                          float t=(Float)anim.getAnimatedValue(),d=(float)Math.exp(-6.3*t),wave=(float)Math.sin(13.8*t),cos=(float)Math.cos(13.8*t);
+                          lens=Math.max(center(0)-dp(5),Math.min(center(4)+dp(5),end+(start-end)*d*(cos+.35f*wave)));
+                          bulge=Math.max(0,startBulge*d+kick*d*wave);
+                          stretch=startStretch*d+kick*d*wave;tail=startTail*d;
+                          if(t>=.999f){lens=end;bulge=stretch=tail=velocity=0;overflow(false);optics=null;backdrop=null;}
+                          magnet();
+                      });motion.start();
+                  }
+                  @Override protected void onDraw(Canvas c){
+                      super.onDraw(c);if(lens<0||cell()<=0)return;
+                      float h=getHeight(),lift=Math.max(0,bulge),half=cell()*.5f-dp(4)+dp(13)*lift+dp(6)*Math.max(0,stretch);
+                      float l=lens-half-dp(7)*Math.max(0,tail),r=lens+half+dp(7)*Math.max(0,-tail);
+                      float top=dp(5)-dp(16)*lift,bottom=h-dp(5)+dp(8)*lift;
+                      // Only the moving lens escapes the bar; the resting lens remains inside it.
+                      if(lift<.02f){l=Math.max(dp(2),l);r=Math.min(getWidth()-dp(2),r);}
+                      bounds.set(l,top,r,bottom);float round=Math.min(bounds.width()/2,bounds.height()/2);
+                      gel.reset();gel.addRoundRect(bounds,round,round,Path.Direction.CW);
+                      pen.setStyle(Paint.Style.FILL);pen.setShader(null);pen.setColor(0x26000000);
+                      c.save();c.translate(0,dp(3));c.drawPath(gel,pen);c.restore();
+                      if(optics!=null&&lift>.015f){
+                          float zoom=1.10f+.21f*lift;
+                          opticalMatrix.reset();opticalMatrix.setScale(2*zoom,2*zoom);
+                          opticalMatrix.postTranslate(lens-(lens+dp(18))*zoom,h/2f-(h/2f+dp(18))*zoom);
+                          optics.setLocalMatrix(opticalMatrix);pen.setShader(optics);pen.setAlpha(230);c.drawPath(gel,pen);pen.setAlpha(255);
+                      }
+                      pen.setShader(new LinearGradient(l,top,r,bottom,new int[]{0x82ffffff,0x19ffffff,0x10ffffff,0x62ffffff},new float[]{0,.29f,.69f,1},Shader.TileMode.CLAMP));c.drawPath(gel,pen);
+                      int saved=c.save();c.clipPath(gel);
+                      pen.setShader(new RadialGradient(l+round*.6f,top+dp(1),Math.max(dp(20),bounds.width()*.64f),new int[]{0xb0ffffff,0x36ffffff,0x00ffffff},new float[]{0,.25f,1},Shader.TileMode.CLAMP));c.drawRect(bounds,pen);c.restoreToCount(saved);
+                      pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(Math.max(1f,dp(1)));
+                      pen.setShader(new LinearGradient(l,top,r,bottom,new int[]{0xfaffffff,0x55ffffff,0x20ffffff,0xc8ffffff},new float[]{0,.25f,.68f,1},Shader.TileMode.CLAMP));c.drawPath(gel,pen);
+                      pen.setShader(null);pen.setStyle(Paint.Style.FILL);
+                  }
+                  void begin(MotionEvent e){downX=dragX=e.getX();downY=e.getY();dragAt=e.getEventTime();velocity=0;dragging=false;hover=activeIndex();}
+                  @Override public boolean onInterceptTouchEvent(MotionEvent e){
+                      if(e.getActionMasked()==MotionEvent.ACTION_DOWN)begin(e);
+                      else if(e.getActionMasked()==MotionEvent.ACTION_MOVE&&Math.abs(e.getX()-downX)>dp(5)&&Math.abs(e.getX()-downX)>Math.abs(e.getY()-downY)){
+                          dragging=true;getParent().requestDisallowInterceptTouchEvent(true);return true;
+                      }
+                      return false;
+                  }
+                  @Override public boolean onTouchEvent(MotionEvent e){
+                      switch(e.getActionMasked()){
+                          case MotionEvent.ACTION_DOWN:begin(e);return true;
+                          case MotionEvent.ACTION_MOVE:
+                              dragging=true;if(motion!=null)motion.cancel();
+                              if(optics==null)capture();overflow(true);
+                              float delta=e.getX()-dragX;long elapsed=Math.max(8,e.getEventTime()-dragAt);
+                              velocity=.55f*velocity+.45f*(delta/Math.max(1f,dp(1))*16f/elapsed);
+                              bulge=motionEnabled()?Math.min(1.24f,.93f+Math.abs(velocity)*.028f):0;
+                              stretch=motionEnabled()?Math.min(1.2f,.36f+Math.abs(velocity)*.065f):0;
+                              tail=motionEnabled()?Math.max(-1.2f,Math.min(1.2f,velocity*.08f)):0;
+                              dragX=e.getX();dragAt=e.getEventTime();lens=Math.max(center(0),Math.min(center(4),e.getX()));
+                              int n=index(e.getX());if(n!=hover){hover=n;tap(this,true);updateNavLabels(n);}magnet();return true;
+                          case MotionEvent.ACTION_UP:
+                              int target=index(e.getX());boolean moved=dragging;dragging=false;
+                              getParent().requestDisallowInterceptTouchEvent(false);
+                              if(moved)tap(this,false);select(destinations[target],!moved);
+                              if(isAttachedToWindow())settle();performClick();return true;
+                          case MotionEvent.ACTION_CANCEL:dragging=false;getParent().requestDisallowInterceptTouchEvent(false);updateNavLabels(activeIndex());settle();return true;
+                      }return true;
+                  }
+                  @Override public boolean performClick(){super.performClick();return true;}
+              }
+              private void liquidRim(View view,int radius){
+                  android.graphics.drawable.GradientDrawable rim=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0x16ffffff,0x032b3540,0x0bffffff});
+                  rim.setCornerRadius(dp(radius));rim.setStroke(Math.max(1,dp(1)),0x43ffffff);view.setForeground(rim);
+              }
+              '''+s[b:]
+          # Strengthen the existing live-blurred chrome, without blurring the foreground icons.
+          s=s.replace('new int[]{0x44333338,0x66202024,0x50353539}','new int[]{0x283a3a42,0x40202027,0x38353543}')
+          s=s.replace('RenderEffect.createBlurEffect(dp(7),dp(7),Shader.TileMode.CLAMP)','RenderEffect.createBlurEffect(dp(5),dp(5),Shader.TileMode.CLAMP)')
+          s=s.replace('new int[]{0xddffffff,0x50ffffff,0x16ffffff,0xb0ffffff}','new int[]{0xf4ffffff,0x65ffffff,0x1affffff,0xc4ffffff}')
+          s=s.replace('rootPlayer.addView(head);','liquidRim(head,20);rootPlayer.addView(head);',1)
+          s=s.replace('rootPlayer.addView(footer);return rootPlayer;','liquidRim(footer,22);rootPlayer.addView(footer);return rootPlayer;',1)
+          if 'if(!expanded)root.addView(header);' in s:s=s.replace('if(!expanded)root.addView(header);','if(!expanded){liquidRim(header,18);root.addView(header);}',1)
+          p.write_text(s)
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -1659,16 +1816,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.3.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.3.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.4.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.4.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.3.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.4.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.9.3-APK
-          path: output/OUR-MUSIC-V1.9.3.apk
+          name: OUR-MUSIC-V1.9.4-APK
+          path: output/OUR-MUSIC-V1.9.4.apk
           if-no-files-found: error
