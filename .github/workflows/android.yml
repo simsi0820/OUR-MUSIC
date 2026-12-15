@@ -2054,7 +2054,13 @@ jobs:
               }
               private void spotifySharedLink(){''')
           rep('new AlertDialog.Builder(this).setTitle("Spotify 공유 링크 열기").setView(entry)','new AlertDialog.Builder(this).setTitle("Spotify 앱 내부 플레이어").setView(entry)')
-          rep('if(uri.getPath()==null||!uri.getPath().matches("/(?:intl-[a-zA-Z-]+/)?(?:track|album|playlist|artist|episode|show)/[A-Za-z0-9]+")){toast("Spotify 곡 또는 재생목록 공유 링크를 입력하세요.");return;}\n                        openSpotifyLink(value);','showSpotifyEmbed(value);')
+          import re
+          start=s.index("private void spotifySharedLink(){")
+          end=s.index("private void home(){",start)
+          part=s[start:end]
+          part,n=re.subn(r'if\(uri\.getPath\(\)==null\|\|!uri\.getPath\(\)\.matches\([^\n]*?\)\)\{toast\("[^"]*"\);return;\}\s*openSpotifyLink\(value\);','showSpotifyEmbed(value);',part)
+          assert n==1,("Spotify shared-link call site",n)
+          s=s[:start]+part+s[end:]
           s=s.replace("Spotify 공유 링크 열기","Spotify 내부 플레이어")
           rep('Spotify 앱 또는 웹에서 검색 결과와 재생을 이용합니다.','검색은 Spotify 앱 또는 웹에서 이용합니다. 공유 링크를 입력하면 앱 내부 공식 플레이어를 열 수 있습니다.')
           p.write_text(s,encoding="utf-8")
