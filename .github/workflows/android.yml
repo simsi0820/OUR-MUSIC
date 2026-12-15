@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - name: Require registered signing identity
         env:
@@ -2209,6 +2209,33 @@ jobs:
           assert s.count(old)==1,old
           p.write_text(s.replace(old,"DSF / DFF(비압축) · 고해상도 파일 가져오기",1))
           PY
+      - name: Integrate independent native audio tools
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          root=Path("source/OUR-MUSIC");base=root/"app/src/main/java/com/ourmusic/player"
+          for name in ("NativeAudioBridge.java","NativeAudioToolsActivity.java","NativePresetEngine.java"):
+              shutil.copyfile("engine/src/main/java/com/ourmusic/player/"+name,base/name)
+          p=base/"MainActivity.java";s=p.read_text()
+          old='title("설정","OUR MUSIC · V2.0 Alpha 11");'
+          assert s.count(old)==1,old
+          s=s.replace(old,old+'section("네이티브 오디오");page.addView(button("FFmpeg · DST · 24bit WAV 변환",()->startActivity(new android.content.Intent(this,NativeAudioToolsActivity.class))));page.addView(button("QuickJS · EQ 프리셋",()->NativePresetEngine.show(this)));',1)
+          p.write_text(s)
+          p=root/"app/src/main/AndroidManifest.xml";s=p.read_text()
+          old='<activity android:name=".SignalReportActivity"'
+          assert s.count(old)==1,old
+          p.write_text(s.replace(old,'<activity android:name=".NativeAudioToolsActivity" android:exported="false"/>\n        '+old,1))
+          PY
+      - name: Install pinned NDK
+        run: sdkmanager 'ndk;27.2.12479018'
+      - name: Build ARM64 FFmpeg and QuickJS native components
+        run: bash engine/native/build.sh source/OUR-MUSIC/app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OUR-MUSIC-native-relink
+          path: native-relink/
+          if-no-files-found: error
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
