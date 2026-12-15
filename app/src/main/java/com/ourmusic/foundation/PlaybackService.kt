@@ -24,7 +24,7 @@ class PlaybackService : MediaSessionService() {
             override fun onAddMediaItems(mediaSession:MediaSession,controller:MediaSession.ControllerInfo,mediaItems:List<MediaItem>):ListenableFuture<List<MediaItem>> {
                 val valid=mediaItems.mapNotNull { item ->
                     val id=item.mediaId
-                    if(id.startsWith("content://") || JamendoCatalog.isStream(id))item.buildUpon().setUri(Uri.parse(id)).build() else null
+                    if(id.startsWith("content://"))item.buildUpon().setUri(Uri.parse(id)).build() else null
                 }
                 return Futures.immediateFuture(valid)
             }
