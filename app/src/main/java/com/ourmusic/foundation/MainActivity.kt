@@ -16,6 +16,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.Alignment
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -109,10 +111,12 @@ class MainActivity : ComponentActivity() {
                         TextButton(onClick={player.seekToNextMediaItem()}) { Text("다음") }
                     }
                 }
-                NavigationBar {
-                    listOf("홈","검색","보관함").forEachIndexed { index,name ->
-                        NavigationBarItem(selected=tab==index,onClick={tab=index},icon={Text(listOf("⌂","⌕","♫")[index])},label={Text(name)})
-                    }
+                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=16.dp,vertical=8.dp), contentAlignment=Alignment.Center) {
+                    AndroidView(
+                        modifier=Modifier.widthIn(max=440.dp).fillMaxWidth().height(76.dp),
+                        factory={ context -> GlassNavView(context) },
+                        update={ view -> view.onSelect={ index -> tab=index };view.select(tab) }
+                    )
                 }
             }
         }) { inset ->
