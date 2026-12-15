@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V2.0 Alpha 15 install compatibility release
+name: Build OUR MUSIC V2.0 Alpha 16 signed release APK
 on:
   push:
     paths:
@@ -2310,7 +2310,7 @@ jobs:
           p=root/"wear/build.gradle";s=p.read_text()
           p.write_text(s.replace(old,"versionCode 128; versionName '2.0-alpha12'",1))
           PY
-      - name: Integrate private music server WireGuard
+      - name: Integrate app-scoped WireGuard network privacy
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -2320,7 +2320,7 @@ jobs:
           p=base/"MainActivity.java";s=p.read_text()
           old='title("설정","OUR MUSIC · V2.0 Alpha 12");'
           assert s.count(old)==1,old
-          s=s.replace(old,'title("설정","OUR MUSIC · V2.0 Alpha 14");section("개인 서버 네트워크 보안");page.addView(button("WireGuard · 개인 서버 연결",()->startActivity(new android.content.Intent(this,PrivateNetworkActivity.class))));',1)
+          s=s.replace(old,'title("설정","OUR MUSIC · V2.0 Alpha 14");section("네트워크 보안");page.addView(button("WireGuard · 앱 VPN 연결",()->startActivity(new android.content.Intent(this,PrivateNetworkActivity.class))));',1)
           p.write_text(s)
           p=root/"app/src/main/AndroidManifest.xml";s=p.read_text()
           old='<activity android:name=".SignalReportActivity"'
@@ -2344,10 +2344,10 @@ jobs:
           p=root/"app/build.gradle";s=p.read_text()
           old="versionCode 130; versionName '2.0-alpha14'"
           assert s.count(old)==1,old
-          p.write_text(s.replace(old,"versionCode 131; versionName '2.0-alpha15'",1)+"\nandroid { packaging { jniLibs { useLegacyPackaging = true } } }\n")
-          p=root/"wear/build.gradle";s=p.read_text();p.write_text(s.replace(old,"versionCode 131; versionName '2.0-alpha15'",1))
+          p.write_text(s.replace(old,"versionCode 132; versionName '2.0-alpha16'",1)+"\nandroid { packaging { jniLibs { useLegacyPackaging = true } } }\n")
+          p=root/"wear/build.gradle";s=p.read_text();p.write_text(s.replace(old,"versionCode 132; versionName '2.0-alpha16'",1))
           p=root/"app/src/main/java/com/ourmusic/player/MainActivity.java";s=p.read_text()
-          p.write_text(s.replace("OUR MUSIC · V2.0 Alpha 14","OUR MUSIC · V2.0 Alpha 15",1))
+          p.write_text(s.replace("OUR MUSIC · V2.0 Alpha 14","OUR MUSIC · V2.0 Alpha 16",1))
           p=root/"app/src/main/AndroidManifest.xml"
           ET.register_namespace("android","http://schemas.android.com/apk/res/android")
           tree=ET.parse(p);app=tree.getroot().find("application")
@@ -2374,24 +2374,24 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -P 16 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --v2-signing-enabled true --v3-signing-enabled true --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha15.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha15.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --v2-signing-enabled true --v3-signing-enabled true --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha16.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha16.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -P 16 4 output/OUR-MUSIC-V2.0-alpha15.apk
+          "$tools/zipalign" -c -P 16 4 output/OUR-MUSIC-V2.0-alpha16.apk
           "$tools/zipalign" -f -P 16 4 source/OUR-MUSIC/wear/build/outputs/apk/release/wear-release-unsigned.apk "$RUNNER_TEMP/wear-aligned.apk"
-          "$tools/apksigner" sign --v2-signing-enabled true --v3-signing-enabled true --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-Wear-alpha15.apk "$RUNNER_TEMP/wear-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-Wear-alpha15.apk | tee "$RUNNER_TEMP/wear-certs.txt"
+          "$tools/apksigner" sign --v2-signing-enabled true --v3-signing-enabled true --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-Wear-alpha16.apk "$RUNNER_TEMP/wear-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-Wear-alpha16.apk | tee "$RUNNER_TEMP/wear-certs.txt"
           watch_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/wear-certs.txt")"
           [[ "${watch_cert,,}" == "${EXPECTED_SHA256,,}" ]] || { echo "Wear certificate mismatch"; exit 1; }
-          "$tools/zipalign" -c -P 16 4 output/OUR-MUSIC-Wear-alpha15.apk
+          "$tools/zipalign" -c -P 16 4 output/OUR-MUSIC-Wear-alpha16.apk
       - name: Verify final phone APK package structure
         run: |
           set -euo pipefail
-          apk=output/OUR-MUSIC-V2.0-alpha15.apk
+          apk=output/OUR-MUSIC-V2.0-alpha16.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           unzip -tq "$apk"
           "$tools/aapt" dump badging "$apk" | tee output/package-info.txt
@@ -2399,7 +2399,7 @@ jobs:
           # The phone APK requires API 31, where v3 is the applicable scheme.
           # apksigner reports schemes verified over the supported SDK range.
           grep -Fq 'Verified using v3 scheme (APK Signature Scheme v3): true' output/signature-info.txt
-          grep -Fq "versionCode='131'" output/package-info.txt
+          grep -Fq "versionCode='132'" output/package-info.txt
           grep -Fq "sdkVersion:'31'" output/package-info.txt
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > output/manifest-info.txt
           "$tools/zipalign" -c -P 16 4 "$apk"
@@ -2418,9 +2418,9 @@ jobs:
           sha256sum "$apk" | tee output/APK-SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V2.0-alpha15-APK
+          name: OUR-MUSIC-V2.0-alpha16-APK
           path: |
-            output/OUR-MUSIC-V2.0-alpha15.apk
+            output/OUR-MUSIC-V2.0-alpha16.apk
             output/package-info.txt
             output/signature-info.txt
             output/manifest-info.txt
@@ -2428,6 +2428,6 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-Wear-alpha15-APK
-          path: output/OUR-MUSIC-Wear-alpha15.apk
+          name: OUR-MUSIC-Wear-alpha16-APK
+          path: output/OUR-MUSIC-Wear-alpha16.apk
           if-no-files-found: error
