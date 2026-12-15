@@ -96,48 +96,15 @@ private class OfficialServiceModule(override val provider:SourceProvider,private
     override fun openHome()=homepage
 }
 
-private class YouTubeMusicModule(private val store:ProviderStore,private val http:ProviderHttp):SearchableStreamingModule {
+private class YouTubeMusicModule:StreamingModule {
     override val provider=SourceProvider.YOUTUBE
-    override val capabilities=ModuleCapabilities(true,false,false)
-    override fun openHome()="https://music.youtube.com/"
-    override fun openItem(item:CatalogItem):String? {
-        if(item.provider!=provider || !item.id.matches(Regex("[A-Za-z0-9_-]{1,100}")))return null
-        return when(item.kind){
-            CatalogKind.TRACK->"https://music.youtube.com/watch?v="+item.id
-            CatalogKind.ARTIST->"https://www.youtube.com/channel/"+item.id
-            CatalogKind.PLAYLIST->"https://www.youtube.com/playlist?list="+item.id
-        }
-    }
-    private fun endpoint(path:String):Uri.Builder {
-        require(store.youtubeKey.isNotBlank()){"YouTube Data API 키를 설정하세요."}
-        return Uri.parse("https://www.googleapis.com/youtube/v3/$path").buildUpon().appendQueryParameter("key",store.youtubeKey)
-    }
-    override suspend fun check(){
-        http.json(endpoint("videoCategories").appendQueryParameter("part","snippet").appendQueryParameter("regionCode","KR").build(),store.config)
-    }
-    override suspend fun search(query:String,kind:CatalogKind):List<CatalogItem>{
-        if(query.isBlank())return emptyList()
-        val type=when(kind){CatalogKind.TRACK->"video";CatalogKind.ARTIST->"channel";CatalogKind.PLAYLIST->"playlist"}
-        val b=endpoint("search").appendQueryParameter("part","snippet").appendQueryParameter("type",type)
-            .appendQueryParameter("q",query).appendQueryParameter("safeSearch","strict").appendQueryParameter("maxResults","25")
-        if(kind==CatalogKind.TRACK)b.appendQueryParameter("videoCategoryId","10")
-        val a=http.json(b.build(),store.config).getJSONArray("items")
-        return (0 until a.length()).mapNotNull {i->
-            val o=a.optJSONObject(i) ?: return@mapNotNull null
-            val id=o.optJSONObject("id")?.optString(type+"Id").orEmpty()
-            if(!id.matches(Regex("[A-Za-z0-9_-]{1,100}")))return@mapNotNull null
-            val s=o.optJSONObject("snippet") ?: return@mapNotNull null
-            val thumb=s.optJSONObject("thumbnails")?.optJSONObject("medium")?.optString("url")?.takeIf{
-                val uri=Uri.parse(it);uri.scheme=="https" && uri.host in setOf("i.ytimg.com","yt3.ggpht.com","yt3.googleusercontent.com") && uri.userInfo==null
-            }
-            CatalogItem(id,s.optString("title"),s.optString("channelTitle"),provider,kind,thumb)
-        }
-    }
+    override val capabilities=ModuleCapabilities(false,false,false)
+    override fun openHome()=YouTubeBrowserUrls.HOME
 }
 
 class ProviderRegistry(private val store:ProviderStore){
     private val modules=listOf<StreamingModule>(
-        YouTubeMusicModule(store,ProviderHttp()),
+        YouTubeMusicModule(),
         OfficialServiceModule(SourceProvider.TIDAL,"https://listen.tidal.com/"),
         OfficialServiceModule(SourceProvider.QOBUZ,"https://play.qobuz.com/"),
         OfficialServiceModule(SourceProvider.SPOTIFY,"https://open.spotify.com/")

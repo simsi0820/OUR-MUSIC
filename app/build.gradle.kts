@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
     namespace = "com.ourmusic.foundation"
     compileSdk = 35
-    defaultConfig { applicationId = "com.ourmusic.foundation"; minSdk = 26; targetSdk = 35; versionCode = 14; versionName = "3.5"; manifestPlaceholders["appAuthRedirectScheme"] = "com.ourmusic.foundation.tidal" }
+    defaultConfig { applicationId = "com.ourmusic.foundation"; minSdk = 26; targetSdk = 35; versionCode = 15; versionName = "3.5.1"; manifestPlaceholders["appAuthRedirectScheme"] = "com.ourmusic.foundation.tidal" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }

@@ -7,11 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import android.content.Context
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -19,15 +16,12 @@ fun ProviderSettings(
     context:Context,store:ProviderStore,registry:ProviderRegistry,tidalAccount:TidalAccountManager,onTidalConnect:(String)->Unit,
     onImport:()->Unit,onConf:()->Unit,onZip:()->Unit,onDismiss:()->Unit,onMusic:()->Unit,onExternal:(String)->Unit
 ) {
-    val scope=rememberCoroutineScope()
     var selected by remember(store.config) { mutableStateOf(store.config.provider) }
     var enabled by remember(store.config) { mutableStateOf(store.config.enabled) }
     var qualityFirst by remember(store.config) { mutableStateOf(store.config.qualityFirst) }
-    var key by remember(store.youtubeKey) { mutableStateOf(store.youtubeKey) }
     var timeout by remember(store.config) { mutableFloatStateOf(store.config.timeoutMs/1000f) }
     var retries by remember(store.config) { mutableIntStateOf(store.config.retries) }
     var message by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
     val audioPrefs=remember { context.getSharedPreferences("audio_v3",Context.MODE_PRIVATE) }
     var eq by remember { mutableStateOf(audioPrefs.getString("eq","OFF").orEmpty()) }
     val gains=remember { mutableStateListOf<Float>().apply { (0..4).forEach { add(audioPrefs.getInt("eq_b"+it,0).toFloat()) } } }
@@ -36,7 +30,7 @@ fun ProviderSettings(
     var diagnostics by remember { mutableStateOf<List<String>>(emptyList()) }
     fun save():Boolean {
         return try {
-            store.save(ProviderConfig(selected,enabled,qualityFirst,timeout.toInt()*1000,retries),key.trim())
+            store.save(ProviderConfig(selected,enabled,qualityFirst,timeout.toInt()*1000,retries))
             message="설정 저장됨"; true
         } catch(e:Exception) { message=e.message ?: "설정 오류"; false }
     }
@@ -73,8 +67,7 @@ fun ProviderSettings(
                 Switch(checked=qualityFirst,onCheckedChange={qualityFirst=it})
             }
             Text("서비스 표시 순서입니다. 실제 스트림 품질 비교 및 자동 전환은 정식 재생 SDK 권한이 필요합니다.",style=MaterialTheme.typography.bodySmall)
-            OutlinedTextField(key,{key=it},label={Text("YouTube Data API 키 (선택)")},singleLine=true,visualTransformation=PasswordVisualTransformation())
-            Text("기본 검색·추천·로그인·재생은 공식 브라우저에서 처리됩니다. API 키는 앱 내부 공개 검색에만 필요하며 웹 플레이어에는 필요하지 않습니다.",style=MaterialTheme.typography.bodySmall)
+            Text("YouTube Music 전용 브라우저 모드 · API 키가 필요하지 않습니다. 로그인과 재생은 공식 웹에서 처리됩니다.",style=MaterialTheme.typography.bodySmall)
             TextButton(onClick=onMusic){Text("YouTube Music 웹 플레이어 열기")}
             HorizontalDivider()
             TidalAccountPanel(context,tidalAccount,onTidalConnect,onOfficialQobuz={onExternal(registry.module(SourceProvider.QOBUZ).openHome())})
@@ -86,12 +79,6 @@ fun ProviderSettings(
             }
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 Button(onClick={save()}){Text("저장")}
-                OutlinedButton(enabled=!busy&&key.isNotBlank(),onClick={if(save()){busy=true;scope.launch {
-                    try {registry.check(SourceProvider.YOUTUBE);message="YouTube Data API 연결 확인 완료"}
-                    catch(e:CancellationException){throw e}
-                    catch(e:Exception){message=e.message ?: "연결 실패"}
-                    finally{busy=false}
-                }}}){Text(if(busy)"확인 중" else "YouTube API 테스트")}
             }
             HorizontalDivider()
             Text("모듈 설정 파일",style=MaterialTheme.typography.titleMedium)

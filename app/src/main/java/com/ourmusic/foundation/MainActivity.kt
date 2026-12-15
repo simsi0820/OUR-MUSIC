@@ -19,7 +19,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
-import coil.compose.AsyncImage
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -125,14 +124,11 @@ class MainActivity : ComponentActivity() {
     }
     private fun openOfficial(url:String) {
         if(YouTubeBrowserUrls.isOfficial(url)){
-            if(!YouTubeBrowser.open(this,url))note="사용 가능한 YouTube Music 브라우저를 열 수 없습니다."
+            if(!YouTubeBrowser.open(this,url))note="Custom Tabs 지원 브라우저를 열 수 없습니다. YouTube Music 앱으로 전환하지 않습니다."
             return
         }
         try { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }
         catch(_:Exception){note="공식 앱 또는 브라우저를 열 수 없습니다."}
-    }
-    private fun openCatalog(item:CatalogItem){
-        registry.module(item.provider).openItem(item)?.let(::openOfficial)
     }
     private fun resolvedSong(item:MediaItem?):Song? {
         if(item==null)return null
@@ -243,27 +239,7 @@ class MainActivity : ComponentActivity() {
         var homeFilter by remember { mutableIntStateOf(0) }
         var source by remember { mutableIntStateOf(1) }
         var settings by remember { mutableStateOf(false) }
-        var catalogKind by remember { mutableStateOf(CatalogKind.TRACK) }
-        var submittedQuery by remember { mutableStateOf("") }
-        var searchCount by remember { mutableIntStateOf(0) }
-        var catalog by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
-        var catalogMessage by remember { mutableStateOf("") }
-        var catalogBusy by remember { mutableStateOf(false) }
         val provider=providers.config.provider
-        LaunchedEffect(tab,source,provider,providers.config,providers.youtubeKey,catalogKind,searchCount) {
-            catalog=emptyList();catalogMessage=""
-            if(tab!=1 || source!=1)return@LaunchedEffect
-            if(!registry.module(provider).capabilities.catalogSearch){catalogMessage="공식 앱에서 음악 탐색 및 재생을 이용할 수 있습니다.";return@LaunchedEffect}
-            if(provider==SourceProvider.YOUTUBE && providers.youtubeKey.isBlank())return@LaunchedEffect
-            if(submittedQuery.isBlank())return@LaunchedEffect
-            catalogBusy=true
-            try {
-                catalog=registry.search(provider,submittedQuery,catalogKind)
-                if(catalog.isEmpty())catalogMessage="검색 결과가 없습니다."
-            } catch(e:CancellationException){throw e}
-            catch(e:Exception){catalogMessage=e.message ?: "음원 연결 실패"}
-            finally{catalogBusy=false}
-        }
         val full=expanded && now!=null
         SideEffect {
             glassNav.visibility=if(full) View.GONE else View.VISIBLE
@@ -291,7 +267,7 @@ class MainActivity : ComponentActivity() {
         val library=local.filter { (artistFilter==null || it.artist==artistFilter) && (!favoriteOnly || favorites.contains(it.videoId)) }
         val active=now
         val openSettings: () -> Unit = {settings=true}
-        val submit: () -> Unit = {query=query.trim();submittedQuery=query;searchCount++}
+        val submit: () -> Unit = {query=query.trim()}
         val titles=listOf("홈","검색","보관함","둘러보기","라디오")
         Scaffold { inset ->
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xff10243f),Color(0xff101216),Color(0xff08090b))))) {
@@ -397,7 +373,7 @@ class MainActivity : ComponentActivity() {
                                     item {
                                         LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                             items(providers.config.displayOrder()){p->
-                                                FilterChip(selected=provider==p,onClick={providers.save(providers.config.copy(provider=p));submittedQuery="";catalog=emptyList()},label={Text(p.label)})
+                                                FilterChip(selected=provider==p,onClick={providers.save(providers.config.copy(provider=p))},label={Text(p.label)})
                                             }
                                         }
                                     }
@@ -407,44 +383,18 @@ class MainActivity : ComponentActivity() {
                                             TextButton(onClick=openSettings){Text("서비스 관리")}
                                         }
                                     }
-                                    if(!registry.module(provider).capabilities.catalogSearch){
+                                    if(provider!=SourceProvider.YOUTUBE){
                                         item{EmptyCard("공식 앱에서 재생",if(provider==SourceProvider.TIDAL)tidalAccount.status+" · 내장 재생 권한은 별도입니다." else provider.label+"의 계정 연결 및 내장 재생 권한은 현재 제공되지 않습니다.","공식 앱 열기",{openOfficial(registry.module(provider).openHome())})}
                                     }else {
                                         item {
                                             Surface(shape=RoundedCornerShape(18.dp),color=Color(0xff191c21)){
                                                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                                     Text("YouTube Music 웹 플레이어",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-                                                    Text("공식 브라우저에서 계정, 추천, 검색과 재생을 이용합니다.",style=MaterialTheme.typography.bodySmall,color=Color(0xffadb3bc))
+                                                    Text("공식 브라우저 전용 · 계정, 추천, 검색 및 재생",style=MaterialTheme.typography.bodySmall,color=Color(0xffadb3bc))
                                                     Button(onClick={openOfficial(YouTubeBrowserUrls.search(query))},modifier=Modifier.fillMaxWidth()){Text(if(query.isBlank())"YouTube Music 열기" else "웹에서 검색")}
                                                     TextButton(onClick={openOfficial(YouTubeBrowserUrls.HOME)}){Text("YouTube Music 홈")}
                                                 }
                                             }
-                                        }
-                                        if(providers.youtubeKey.isNotBlank()){
-                                        item {
-                                            Text("선택 기능 · 공개 API 검색",style=MaterialTheme.typography.bodySmall,color=Color(0xffadb3bc))
-                                            OutlinedButton(enabled=query.isNotBlank()&&!catalogBusy,onClick=submit){Text("공개 API 검색")}
-                                            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                                CatalogKind.entries.forEach { k ->
-                                                    FilterChip(selected=catalogKind==k,onClick={catalogKind=k},label={Text(k.title)})
-                                                }
-                                            }
-                                        }
-                                        if(catalogBusy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
-                                        if(catalogMessage.isNotBlank())item{Text(catalogMessage,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-                                        items(catalog.distinctBy{it.kind.name+it.id},key={it.kind.name+it.id}){ entry ->
-                                            Surface(onClick={openCatalog(entry)},shape=RoundedCornerShape(14.dp),color=Color(0xff191c21)){
-                                                Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                                                    if(entry.thumbnail!=null)AsyncImage(model=entry.thumbnail,contentDescription="YouTube 썸네일",modifier=Modifier.width(76.dp).height(44.dp),contentScale=ContentScale.Fit)
-                                                    else Box(Modifier.size(48.dp).background(Color(0xff234d80)),contentAlignment=Alignment.Center){Text("♫")}
-                                                    Column(Modifier.weight(1f)){
-                                                        Text(entry.title,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Medium)
-                                                        Text("YouTube · "+entry.kind.title+if(entry.subtitle.isBlank())"" else " · "+entry.subtitle,style=MaterialTheme.typography.bodySmall,color=Color(0xffadb3bc))
-                                                    }
-                                                    Text("웹에서 열기")
-                                                }
-                                            }
-                                        }
                                         }
                                     }
                                 }
