@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.8.2 signed release APK
+name: Build OUR MUSIC V1.9 signed release APK
 on:
   push:
     paths:
@@ -1233,6 +1233,114 @@ jobs:
               '''+s[b:]
           p.write_text(s)
           PY
+      - name: Apply V1.9 native multi-source audio
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC")
+          base=root/"app/src/main/java/com/ourmusic/player"
+          def edit(p,old,new):
+              s=p.read_text()
+              assert s.count(old)==1,(str(p),old)
+              p.write_text(s.replace(old,new,1))
+          edit(root/"app/build.gradle","versionCode 110; versionName '1.8.2'","versionCode 111; versionName '1.9'")
+          (base/"AudiusCatalog.java").write_text(r'''package com.ourmusic.player;
+
+          import android.net.Uri;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+          import java.nio.charset.StandardCharsets;
+          import java.util.ArrayList;
+          import java.util.HashSet;
+          import java.util.List;
+
+          final class AudiusCatalog {
+              private static final String BASE="https://api.audius.co/v1";
+              static boolean accepts(Uri u) {
+                  return u!=null && "https".equals(u.getScheme()) && "api.audius.co".equals(u.getHost())
+                      && u.getUserInfo()==null && u.getPort()==-1 && u.getFragment()==null
+                      && u.getPath()!=null && u.getPath().matches("/v1/tracks/[A-Za-z0-9]{1,64}/stream")
+                      && "app_name=OUR_MUSIC".equals(u.getEncodedQuery());
+              }
+              static List<Track> search(String term) throws Exception {
+                  Uri u=Uri.parse(BASE+"/tracks/search").buildUpon()
+                      .appendQueryParameter("query",term).appendQueryParameter("limit","20")
+                      .appendQueryParameter("app_name","OUR_MUSIC").build();
+                  HttpURLConnection c=(HttpURLConnection)new URL(u.toString()).openConnection();
+                  c.setConnectTimeout(8000);c.setReadTimeout(10000);c.setInstanceFollowRedirects(false);
+                  c.setRequestProperty("Accept","application/json");
+                  try {
+                      int code=c.getResponseCode();
+                      if(code!=200)throw new IllegalStateException("Audius HTTP "+code);
+                      ByteArrayOutputStream out=new ByteArrayOutputStream();
+                      try(InputStream in=c.getInputStream()){
+                          byte[] b=new byte[8192];int n;
+                          while((n=in.read(b))!=-1){if(out.size()+n>2_000_000)throw new IllegalStateException("Audius response too large");out.write(b,0,n);}
+                      }
+                      JSONArray data=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8)).optJSONArray("data");
+                      ArrayList<Track> result=new ArrayList<>();HashSet<String> seen=new HashSet<>();
+                      if(data==null)return result;
+                      for(int i=0;i<data.length();i++){
+                          JSONObject t=data.optJSONObject(i);if(t==null)continue;
+                          if(t.optBoolean("is_stream_gated",false)||t.optBoolean("is_unlisted",false)||t.optBoolean("is_delete",false)||!t.optBoolean("is_streamable",true))continue;
+                          JSONArray allowed=t.optJSONArray("allowed_api_keys");if(allowed!=null&&allowed.length()>0)continue;
+                          if(t.optJSONObject("stream_conditions")!=null&&t.optJSONObject("stream_conditions").length()>0)continue;
+                          String id=t.optString("id",""),title=t.optString("title","");
+                          if(!id.matches("[A-Za-z0-9]{1,64}")||title.trim().isEmpty()||!seen.add(id))continue;
+                          JSONObject user=t.optJSONObject("user");if(user==null)continue;
+                          String artist=user.optString("name","Unknown artist");
+                          String uri=BASE+"/tracks/"+id+"/stream?app_name=OUR_MUSIC";
+                          String permalink=t.optString("permalink","");
+                          String page=permalink.startsWith("/")&&!permalink.startsWith("//")?"https://audius.co"+permalink:"https://audius.co";
+                          result.add(new Track(uri,title,artist,"","MP3 · Audius","Audius","Audius 공개 스트리밍",artist,page,""));
+                      }
+                      return result;
+                  }finally{c.disconnect();}
+              }
+              private AudiusCatalog(){}
+          }
+          ''',encoding="utf-8")
+          p=base/"PlaybackService.java"
+          edit(p,'("https".equals(scheme) && "upload.wikimedia.org".equals(u.getHost()))','("https".equals(scheme) && "upload.wikimedia.org".equals(u.getHost())) || AudiusCatalog.accepts(u)')
+          p=base/"MainActivity.java"
+          edit(p,"OUR MUSIC · V1.8.2","OUR MUSIC · V1.9")
+          anchor="private void searchMusic(){"
+          edit(p,anchor,r'''private final ArrayList<Track> audiusResults=new ArrayList<>();
+              private String audiusStatus="곡명 또는 아티스트로 검색하세요.";
+              private int audiusGeneration=0;
+              private void searchAudius(String term){
+                  if(term.trim().isEmpty())return;
+                  final int request=++audiusGeneration;
+                  audiusResults.clear();audiusStatus="Audius 검색 중…";
+                  if(tab==1)renderPage(false);
+                  work.execute(()->{
+                      try{
+                          List<Track> found=AudiusCatalog.search(term);
+                          ui.post(()->{
+                              if(destroyed||request!=audiusGeneration)return;
+                              audiusResults.clear();audiusResults.addAll(found);
+                              audiusStatus=found.isEmpty()?"공개 스트리밍 음원이 없습니다.":found.size()+"개 · 영상 없는 네이티브 재생";
+                              if(tab==1)renderPage(false);
+                          });
+                      }catch(Exception ex){ui.post(()->{
+                          if(destroyed||request!=audiusGeneration)return;
+                          audiusStatus="Audius 검색 실패 · 네트워크 또는 서비스 제한";
+                          if(tab==1)renderPage(false);
+                      });}
+                  });
+              }
+              private void searchMusic(){''')
+          edit(p,'if(adFreeOnly){online();return;}if(apiKey().isEmpty()){configureMusic();return;}','searchAudius(term);if(adFreeOnly||apiKey().isEmpty())return;')
+          edit(p,'section("공개 음원");page.addView(button("공개 라이선스 음원 검색"','''section("Audius · 네이티브 음원");page.addView(txt(audiusStatus,13,MUTED,false));page.addView(button("Audius 음원 검색",()->{query=input.getText().toString().trim();searchAudius(query);}));rows(new ArrayList<>(audiusResults));
+                  section("공개 음원");page.addView(button("공개 라이선스 음원 검색"''')
+          edit(p,'sourceRow(priorities,"2   YouTube"','''sourceRow(priorities,"2   Audius","공식 API 공개 MP3 음원 · Media3 · 백그라운드 재생","검색 ›",()->{dialog.dismiss();select(1,true);});
+                  sourceRow(priorities,"3   YouTube"''')
+          edit(p,'이 곡과 연결된 기기 음원이 없습니다. 보관함의 파일을 연결하면 화면을 꺼도 재생할 수 있습니다.','이 곡과 연결된 기기 음원이 없습니다. 검색의 Audius 항목에서 공개 음원을 찾거나 보관함의 파일을 연결하세요.')
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -1253,16 +1361,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.8.2.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.8.2.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.8.2.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.8.2-APK
-          path: output/OUR-MUSIC-V1.8.2.apk
+          name: OUR-MUSIC-V1.9-APK
+          path: output/OUR-MUSIC-V1.9.apk
           if-no-files-found: error
