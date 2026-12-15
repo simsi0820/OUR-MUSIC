@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.LinkedHashMap;
+import android.os.SystemClock;
 
 /** Independent source and playback routing for OUR MUSIC's existing UI. */
 final class MusicEngine {
@@ -67,8 +69,53 @@ final class MusicEngine {
         return new QueueSelection(tracks, index);
     }
 
+    // Short-lived metadata only. Never cache restricted audio or signed URLs here.
+    private static final long CACHE_TTL_MS = 90_000L;
+    private static final int CACHE_LIMIT = 32;
+    private static final Object CACHE_LOCK = new Object();
+    private static final LinkedHashMap<String, CachedSearch> SEARCH_CACHE =
+        new LinkedHashMap<>(CACHE_LIMIT, 0.75f, true);
+
+    private static final class CachedSearch {
+        final long created;
+        final ArrayList<Track> tracks;
+        CachedSearch(long created, List<Track> tracks) {
+            this.created = created;
+            this.tracks = new ArrayList<>(tracks);
+        }
+    }
+
     static List<Track> searchPublicAudio(String query) throws Exception {
-        return AudiusCatalog.search(query);
+        if (query == null || query.trim().isEmpty()) return new ArrayList<>();
+        String term = query.trim();
+        String key = Normalizer.normalize(term, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        synchronized (CACHE_LOCK) {
+            CachedSearch cached = SEARCH_CACHE.get(key);
+            if (cached != null && SystemClock.elapsedRealtime() - cached.created < CACHE_TTL_MS) {
+                return new ArrayList<>(cached.tracks);
+            }
+            SEARCH_CACHE.remove(key);
+        }
+        List<Track> found = AudiusCatalog.search(term);
+        ArrayList<Track> approved = new ArrayList<>();
+        HashSet<String> seen = new HashSet<>();
+        for (Track track : found) {
+            if (track != null && track.uri != null &&
+                acceptsPublicStream(Uri.parse(track.uri)) && seen.add(track.uri)) approved.add(track);
+        }
+        // Cache successes only; empty results and errors can be retried.
+        if (!approved.isEmpty()) {
+            synchronized (CACHE_LOCK) {
+                SEARCH_CACHE.put(key, new CachedSearch(SystemClock.elapsedRealtime(), approved));
+                while (SEARCH_CACHE.size() > CACHE_LIMIT)
+                    SEARCH_CACHE.remove(SEARCH_CACHE.keySet().iterator().next());
+            }
+        }
+        return approved;
+    }
+
+    static void clearSearchCache() {
+        synchronized (CACHE_LOCK) { SEARCH_CACHE.clear(); }
     }
 
     static boolean acceptsPublicStream(Uri uri) {
