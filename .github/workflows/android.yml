@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V2.0 Alpha 3 signed APK
+name: Build OUR MUSIC V2.0 Alpha 4 signed APK
 on:
   push:
     paths:
@@ -1978,6 +1978,28 @@ jobs:
               s=s.replace("<application",'<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>\n    <application',1)
               p.write_text(s)
           PY
+      - name: Apply V2.0 alpha 4 local audio tools and crossfade
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          root=Path("source/OUR-MUSIC")
+          base=root/"app/src/main/java/com/ourmusic/player"
+          for name in ("LocalCrossfadeEngine.java","DsfConverter.java","LocalAudioToolsActivity.java","LocalBeatAnalyzer.java"):
+              shutil.copyfile("engine/src/main/java/com/ourmusic/player/"+name,base/name)
+          def edit(p,old,new):
+              s=p.read_text()
+              assert s.count(old)==1,(str(p),old)
+              p.write_text(s.replace(old,new,1))
+          edit(root/"app/build.gradle","versionCode 119; versionName '2.0-alpha3'","versionCode 120; versionName '2.0-alpha4'")
+          edit(base/"MainActivity.java",'title("설정","OUR MUSIC · V2.0 Alpha 3");','title("설정","OUR MUSIC · V2.0 Alpha 4");section("기기 음악 도구");page.addView(button("크로스페이드 · 실험실",()->LocalCrossfadeEngine.showSettings(this)));page.addView(button("DSF 변환 · BPM 분석",()->startActivity(new android.content.Intent(this,LocalAudioToolsActivity.class))));')
+          p=base/"PlaybackService.java"
+          edit(p,"private AudioQualityEngine audioQuality;","private AudioQualityEngine audioQuality;\n    private LocalCrossfadeEngine crossfade;")
+          edit(p,"audioQuality = new AudioQualityEngine(this, player);","audioQuality = new AudioQualityEngine(this, player);\n        crossfade = new LocalCrossfadeEngine(this, player);")
+          edit(p,"public void onDestroy() { if (audioQuality","public void onDestroy() { if(crossfade != null){crossfade.release();crossfade=null;} if (audioQuality")
+          p=root/"app/src/main/AndroidManifest.xml"
+          edit(p,'<activity android:name=".MainActivity"','<activity android:name=".LocalAudioToolsActivity" android:exported="false"/>\n        <activity android:name=".MainActivity"')
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -1998,16 +2020,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha3.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha3.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha4.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha4.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha3.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha4.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V2.0-alpha3-APK
-          path: output/OUR-MUSIC-V2.0-alpha3.apk
+          name: OUR-MUSIC-V2.0-alpha4-APK
+          path: output/OUR-MUSIC-V2.0-alpha4.apk
           if-no-files-found: error
