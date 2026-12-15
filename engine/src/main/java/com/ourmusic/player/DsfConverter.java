@@ -64,10 +64,10 @@ final class DsfConverter {
             throw new IOException("DSF 데이터 길이가 잘못되었습니다.");
         final int pcmRate=88200,ratio=rate/pcmRate,bytesPerFrame=ratio/8;
         long frames=samples/ratio;
-        if(frames<=0||frames>(0xffffffffL-36)/(3*channels))
+        if(frames<=0||frames>(0xffffffffL-37)/(3*channels))
             throw new IOException("WAV의 4GB 한도를 초과합니다.");
         long wavBytes=frames*channels*3;
-        ascii(out,"RIFF");le(out,36+wavBytes,4);ascii(out,"WAVEfmt ");
+        ascii(out,"RIFF");le(out,36+wavBytes+(wavBytes&1),4);ascii(out,"WAVEfmt ");
         le(out,16,4);le(out,1,2);le(out,channels,2);le(out,pcmRate,4);
         le(out,pcmRate*channels*3L,4);le(out,channels*3,2);le(out,24,2);
         ascii(out,"data");le(out,wavBytes,4);
@@ -126,6 +126,7 @@ final class DsfConverter {
             if(percent!=lastPercent){progress.update(percent);lastPercent=percent;}
         }
         if(written!=frames) throw new IOException("DSF 변환 결과가 불완전합니다.");
+        if((wavBytes&1)!=0) out.write(0);
         out.flush();
     }
     private DsfConverter() {}
