@@ -16,6 +16,9 @@ final class StudioDspProcessor extends BaseAudioProcessor {
     private String signature="";
     private int rate,channels;
     private double[] frame;
+    private volatile ReplayGainEngine.Gains replayGain = new ReplayGainEngine.Gains(Double.NaN,Double.NaN);
+    private double smoothedGain=1;
+    void setReplayGain(ReplayGainEngine.Gains gains){replayGain=gains;}
 
     StudioDspProcessor(Context context){
         prefs=context.getSharedPreferences(StudioAudioSettings.PREF,Context.MODE_PRIVATE);
@@ -27,6 +30,7 @@ final class StudioDspProcessor extends BaseAudioProcessor {
     }
     @Override protected void onFlush(){
         rate=inputAudioFormat.sampleRate;channels=inputAudioFormat.channelCount;
+        frame=null;smoothedGain=1;
         if(channels>=1&&channels<=2&&rate>0){
             frame=new double[channels];signature="";dsp=null;
         }
@@ -48,8 +52,11 @@ final class StudioDspProcessor extends BaseAudioProcessor {
         if(dsp==null||!signature.equals(next)){
             dsp=new StudioDsp(rate,channels,gains,preamp,balance,mono,cross,limit);signature=next;
         }
+        double db=prefs.getBoolean("replaygain",false)?replayGain.selected(prefs.getBoolean("replaygain_album",false)):0;
+        double targetGain=Math.pow(10,db/20.0), step=1-Math.exp(-1.0/(0.05*rate));
         while(input.remaining()>=channels*2){
-            for(int c=0;c<channels;c++)frame[c]=input.getShort()/32768.0;
+            smoothedGain+=step*(targetGain-smoothedGain);
+            for(int c=0;c<channels;c++)frame[c]=input.getShort()/32768.0*smoothedGain;
             dsp.process(frame);
             for(int c=0;c<channels;c++)out.putShort((short)Math.max(-32768,Math.min(32767,Math.round(frame[c]*32768))));
         }
