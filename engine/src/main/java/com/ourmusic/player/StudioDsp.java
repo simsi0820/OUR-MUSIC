@@ -24,7 +24,7 @@ final class StudioDsp {
             if(db>0)boost+=db;
             for(int c=0;c<channels;c++)eq[c][i]=new Biquad(rate,BANDS[i],db);
         }
-        preamp=Math.pow(10,Math.max(-48,Math.min(0,preampDb)-boost)/20.0);
+        preamp=Math.pow(10,Math.max(-78,Math.min(0,preampDb)-boost)/20.0);
         double b=Math.max(-100,Math.min(100,balance))/100.0;
         left=b>0?1-b:1;right=b<0?1+b:1;
         threshold=Math.pow(10,-1.0/20.0);
