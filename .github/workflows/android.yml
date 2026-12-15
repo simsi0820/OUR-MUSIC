@@ -1838,7 +1838,8 @@ jobs:
           navrep('dx*.44f*influence','dx*.65f*influence')
           navrep('v.setScaleX(1f+.21f*influence);v.setScaleY(1f+.21f*influence);','v.setScaleX(1f+.17f*influence);v.setScaleY(1f+.22f*influence);')
           navrep('invalidate();\n                  }\n                  void settle(){','postInvalidateOnAnimation();\n                  }\n                  void settle(){') if 'invalidate();\n                  }\n                  void settle(){' in z else None
-          navrep('if(optics==null)capture();overflow(true);','overflow(true);')
+          assert z.count('if(optics==null)capture();overflow(true);')==2
+          z=z.replace('if(optics==null)capture();overflow(true);','overflow(true);',1)
           navrep('motion.setDuration(650)','motion.setDuration(340)')
           navrep('Math.exp(-6.3*t),wave=(float)Math.sin(13.8*t),cos=(float)Math.cos(13.8*t)','Math.exp(-6.6*t),wave=(float)Math.sin(10.5*t),cos=(float)Math.cos(10.5*t)')
           navrep('overflow(false);optics=null;backdrop=null;','overflow(false);')
