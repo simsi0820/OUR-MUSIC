@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V2.0 Alpha 6 signed APK
+name: Build OUR MUSIC V2.0 Alpha 7 signed APK
 on:
   push:
     paths:
@@ -2052,6 +2052,22 @@ jobs:
               };
               return new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context, http), extractors)''')
           PY
+      - name: Apply V2.0 alpha 7 studio audio DSP
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          root=Path("source/OUR-MUSIC")
+          base=root/"app/src/main/java/com/ourmusic/player"
+          for name in ("StudioDsp.java","StudioDspProcessor.java","StudioAudioSettings.java"):
+              shutil.copyfile("engine/src/main/java/com/ourmusic/player/"+name,base/name)
+          def edit(p,old,new):
+              s=p.read_text()
+              assert s.count(old)==1,(str(p),old)
+              p.write_text(s.replace(old,new,1))
+          edit(root/"app/build.gradle","versionCode 122; versionName '2.0-alpha6'","versionCode 123; versionName '2.0-alpha7'")
+          edit(base/"MainActivity.java",'title("설정","OUR MUSIC · V2.0 Alpha 6");','title("설정","OUR MUSIC · V2.0 Alpha 7");section("Studio Audio");page.addView(button("10밴드 EQ · DSP · Hi-Res 모드",()->StudioAudioSettings.show(this)));page.addView(button("출력 장치 진단",()->StudioAudioSettings.report(this)));')
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -2072,16 +2088,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha6.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha6.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha7.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha7.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha6.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha7.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V2.0-alpha6-APK
-          path: output/OUR-MUSIC-V2.0-alpha6.apk
+          name: OUR-MUSIC-V2.0-alpha7-APK
+          path: output/OUR-MUSIC-V2.0-alpha7.apk
           if-no-files-found: error
