@@ -42,6 +42,16 @@ import androidx.media3.session.SessionToken
 import androidx.core.content.ContextCompat
 import com.google.common.util.concurrent.ListenableFuture
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.List
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -131,7 +141,7 @@ class MainActivity : ComponentActivity() {
             insets
         }
         setContentView(frame)
-        host.setContent { MaterialTheme(colorScheme = darkColorScheme(primary=Color(0xffc8e4dd),onPrimary=Color(0xff17382f),background=Color(0xff111419),surface=Color(0xff181c23),surfaceVariant=Color(0xff282e39),onSurface=Color(0xffeef1f5))) { Screen() } }
+        host.setContent { MaterialTheme(colorScheme = darkColorScheme(primary=Color(0xffded8ff),onPrimary=Color(0xff2c2449),background=Color(0xff101014),surface=Color(0xff19191f),surfaceVariant=Color(0xff282830),onSurface=Color(0xfff6f5fa))) { Screen() } }
         ViewCompat.requestApplyInsets(glassNav)
     }
     private fun readSong(uri: Uri): Song {
@@ -206,20 +216,24 @@ class MainActivity : ComponentActivity() {
         val filtered=local.filter { it.matchesSearch(query) }
         val library=local.filter { (artistFilter==null || it.artist==artistFilter) && (!favoriteOnly || favorites.contains(it.videoId)) }
         val active=now
-        val openSettings={keyDraft=jamendoId;settings=true}
-        val submit={requested=query.trim();refresh++}
+        val openSettings: () -> Unit = {keyDraft=jamendoId;settings=true}
+        val submit: () -> Unit = {requested=query.trim();refresh+=1}
         val titles=listOf("홈","검색","보관함")
         Scaffold { inset ->
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xff202c32),Color(0xff12151a),Color(0xff111419))))) {
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xff20202b),Color(0xff131318),Color(0xff101014))))) {
                 BoxWithConstraints(Modifier.fillMaxSize().padding(top=inset.calculateTopPadding()).padding(horizontal=16.dp)) {
                     val wide=maxWidth>=720.dp
+                    val triple=maxWidth>=1040.dp
                     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(if(wide)24.dp else 0.dp)){
                         if(wide){
-                            Column(Modifier.width(196.dp).fillMaxHeight().padding(top=16.dp,bottom=100.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                                Text("OUR MUSIC",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                                Text("음악을 나만의 방식으로",style=MaterialTheme.typography.bodySmall,color=Color(0xffa7b6b6))
-                                titles.forEachIndexed { i,t -> Surface(onClick={tab=i},shape=RoundedCornerShape(14.dp),color=if(i==tab)Color(0xff31434b) else Color(0x102f3940)){ Text(t,Modifier.fillMaxWidth().padding(14.dp),fontWeight=if(i==tab)FontWeight.Bold else FontWeight.Normal) } }
-                                HorizontalDivider(color=Color(0xff39444a))
+                            Column(Modifier.width(176.dp).fillMaxHeight().padding(top=16.dp,bottom=100.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                                Text("OUR MUSIC",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,letterSpacing=1.5.sp)
+                                Text("음악을 나만의 방식으로",style=MaterialTheme.typography.bodySmall,color=Color(0xffaaa8b8))
+                                titles.forEachIndexed { i,t -> Surface(onClick={tab=i},shape=RoundedCornerShape(14.dp),color=if(i==tab)Color(0xff32303f) else Color(0x102f2c3b)){ Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=13.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                    Icon(listOf(Icons.Rounded.Home,Icons.Rounded.Search,Icons.Rounded.List)[i],contentDescription=null,modifier=Modifier.size(21.dp),tint=if(i==tab)Color(0xfff0eaff) else Color(0xffa5a3b2))
+                                    Text(t,fontWeight=if(i==tab)FontWeight.SemiBold else FontWeight.Normal)
+                                } } }
+                                HorizontalDivider(color=Color(0xff393740))
                                 TextButton(onClick={picker.launch(arrayOf("audio/*"))}){Text("＋ 음악 가져오기")}
                                 TextButton(onClick=openSettings){Text("온라인 음원 설정")}
                                 Text("${local.size}곡 · 기기 음악",style=MaterialTheme.typography.bodySmall)
@@ -228,20 +242,31 @@ class MainActivity : ComponentActivity() {
                         LazyColumn(Modifier.weight(1f).fillMaxHeight(),contentPadding=PaddingValues(top=16.dp,bottom=if(active!=null)180.dp else 116.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                             item {
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                                    Column(Modifier.weight(1f)){Text(titles[tab],style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold);Text(if(tab==0)"지금 듣고 싶은 음악" else if(tab==1)"곡, 앨범, 아티스트 찾기" else "내 음악 컬렉션",color=Color(0xffb6c4c8),style=MaterialTheme.typography.bodyMedium)}
-                                    TextButton(onClick=openSettings){Text("설정")}
+                                    Column(Modifier.weight(1f)){Text(titles[tab],style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold);Text(if(tab==0)"지금 듣고 싶은 음악" else if(tab==1)"곡, 앨범, 아티스트 찾기" else "내 음악 컬렉션",color=Color(0xffaaa9b5),style=MaterialTheme.typography.bodyMedium)}
+                                    IconButton(onClick=openSettings){Icon(Icons.Rounded.Settings,contentDescription="설정",modifier=Modifier.size(23.dp))}
                                 }
                             }
                             if(tab==0){
                                 item {
-                                    Surface(shape=RoundedCornerShape(24.dp),color=Color.Transparent){
-                                        Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xff31555a),Color(0xff253847),Color(0xff272b39)))).padding(22.dp)){
-                                            Text("YOUR MUSIC",color=Color(0xffbfe2d6),style=MaterialTheme.typography.labelLarge)
-                                            Text("오늘의 플레이리스트",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-                                            Text(if(local.isEmpty())"음악을 가져오거나 온라인 음원 서비스를 연결하세요." else "내 보관함에서 바로 음악을 재생하세요.",Modifier.padding(top=8.dp),color=Color(0xffd3dce0))
-                                            Row(Modifier.padding(top=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                                Button(onClick={picker.launch(arrayOf("audio/*"))}){Text("음악 가져오기")}
-                                                OutlinedButton(onClick={if(local.isNotEmpty())playList(local.shuffled(),0) else {tab=1;source=1}}){Text(if(local.isNotEmpty())"셔플 재생" else "음악 탐색")}
+                                    Surface(shape=RoundedCornerShape(26.dp),color=Color.Transparent,border=BorderStroke(1.dp,Color(0x337f729e))){
+                                        Box(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xff383049),Color(0xff262337),Color(0xff22212d))))) {
+                                            Canvas(Modifier.matchParentSize()){
+                                                val radius=size.height*.70f
+                                                val center=Offset(size.width*.94f,size.height*.50f)
+                                                drawCircle(Brush.radialGradient(listOf(Color(0xff75639d),Color(0xff30293f),Color(0xff1d1b25)),center,radius),radius,center)
+                                                for(i in 1..11)drawCircle(Color(0x197e70a9),radius*i/12f,center,style=Stroke(1.1.dp.toPx()))
+                                                drawCircle(Color(0xff9c8ac8),radius*.24f,center)
+                                                drawCircle(Color(0xff23202e),radius*.035f,center)
+                                            }
+                                            Column(Modifier.fillMaxWidth().padding(22.dp)){
+                                                Text("YOUR MUSIC  /  01",color=Color(0xffc4b5e9),style=MaterialTheme.typography.labelMedium,letterSpacing=2.sp)
+                                                Spacer(Modifier.height(10.dp))
+                                                Text("오늘의 음악",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+                                                Text(if(local.isEmpty())"나만의 음악 보관함을 시작하세요." else "좋아하는 음악을 다시 만나보세요.",Modifier.padding(top=6.dp),color=Color(0xffd0cadc),style=MaterialTheme.typography.bodyMedium)
+                                                Row(Modifier.padding(top=16.dp).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                                    Button(onClick={picker.launch(arrayOf("audio/*"))}){Text("음악 가져오기")}
+                                                    OutlinedButton(onClick={if(local.isNotEmpty())playList(local.shuffled(),0) else {tab=1;source=1}}){Text(if(local.isNotEmpty())"셔플 재생" else "음악 탐색")}
+                                                }
                                             }
                                         }
                                     }
@@ -253,7 +278,7 @@ class MainActivity : ComponentActivity() {
                                             item{ActionTile("＋","파일 추가","기기 음악"){picker.launch(arrayOf("audio/*"))}}
                                             item{ActionTile("⌕","온라인 검색","Jamendo"){tab=1;source=1}}
                                             item{ActionTile("♡","좋아요","보관함"){tab=2;favoriteOnly=true}}
-                                        }else items(local.take(12),key={it.videoId}){song->ActionTile("♫",song.title,song.artist){playList(local,local.indexOf(song))}}
+                                        }else items(local.take(12),key={it.videoId}){song->AlbumTile(song){playList(local,local.indexOf(song))}}
                                     }
                                 }
                                 item { Row(verticalAlignment=Alignment.CenterVertically){Text("새로운 음악",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);TextButton(onClick={tab=1;source=1}){Text("더 보기")}} }
@@ -270,7 +295,7 @@ class MainActivity : ComponentActivity() {
                                 } else {
                                     item{Row(verticalAlignment=Alignment.CenterVertically){Text(catalogStatus,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);TextButton(onClick=openSettings){Text("연결 설정")}};if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())}
                                     items(onlineSongs,key={it.videoId}){song->SongRow(song){playList(onlineSongs.toList(),onlineSongs.indexOf(song))}}
-                                    item{Text("Jamendo는 독립 아티스트 중심 서비스입니다. 유명 K-POP 음원은 수록되지 않을 수 있습니다.",color=Color(0xffaebac0),style=MaterialTheme.typography.bodySmall)}
+                                    item{Text("Jamendo는 독립 아티스트 중심 서비스입니다. 유명 K-POP 음원은 수록되지 않을 수 있습니다.",color=Color(0xffaaa9b5),style=MaterialTheme.typography.bodySmall)}
                                 }
                             }
                             if(tab==2){
@@ -281,18 +306,18 @@ class MainActivity : ComponentActivity() {
                             }
                             if(note.isNotEmpty())item{Text(note,color=MaterialTheme.colorScheme.error)}
                         }
-                        if(wide && active!=null){
+                        if(triple && active!=null){
                             Column(Modifier.width(240.dp).padding(top=26.dp,bottom=170.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                                 Text("지금 재생 중",style=MaterialTheme.typography.titleLarge)
-                                Surface(onClick={expanded=true},shape=RoundedCornerShape(20.dp),color=Color(0xff26343d)){
-                                    Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally){TrackArt(active,Modifier.fillMaxWidth().aspectRatio(1f));Text(active.title,Modifier.padding(top=10.dp),maxLines=2,fontWeight=FontWeight.Bold);Text(active.artist,color=Color(0xffb7c8ce),maxLines=1);Button(onClick={expanded=true}){Text("플레이어 열기")}}
+                                Surface(onClick={expanded=true},shape=RoundedCornerShape(20.dp),color=Color(0xff24232d)){
+                                    Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally){TrackArt(active,Modifier.fillMaxWidth().aspectRatio(1f));Text(active.title,Modifier.padding(top=10.dp),maxLines=2,fontWeight=FontWeight.Bold);Text(active.artist,color=Color(0xffb2afc0),maxLines=1);Button(onClick={expanded=true}){Text("플레이어 열기")}}
                                 }
                             }
                         }
                     }
                 }
                 active?.let { song ->
-                    Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom=86.dp,start=16.dp,end=16.dp).widthIn(max=600.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xeb303d45)).padding(12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom=86.dp,start=16.dp,end=16.dp).widthIn(max=600.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xe82c2b35)).padding(12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
                         TrackArt(song,Modifier.size(44.dp))
                         Column(Modifier.weight(1f).clickable{expanded=true}){Text(song.title,maxLines=1,overflow=TextOverflow.Ellipsis);Text(song.artist,style=MaterialTheme.typography.bodySmall,maxLines=1)}
                         TextButton(onClick={player?.seekToPreviousMediaItem()}){Text("⏮")}
@@ -309,28 +334,59 @@ class MainActivity : ComponentActivity() {
         }},confirmButton={TextButton(onClick={jamendoId=keyDraft.trim();getSharedPreferences("catalog",MODE_PRIVATE).edit().putString("client_id",jamendoId).apply();refresh++;settings=false}){Text("저장")}},dismissButton={TextButton(onClick={settings=false}){Text("취소")}})
     }
     @Composable private fun ActionTile(icon:String,title:String,sub:String,onClick:()->Unit){
-        Surface(onClick=onClick,modifier=Modifier.width(158.dp),shape=RoundedCornerShape(18.dp),color=Color(0xff26313b),border=BorderStroke(1.dp,Color(0xff394650))){
-            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(icon,style=MaterialTheme.typography.headlineLarge,color=Color(0xffbce4da));Text(title,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(sub,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis,color=Color(0xffb0bfc6))}
+        Surface(onClick=onClick,modifier=Modifier.width(158.dp),shape=RoundedCornerShape(18.dp),color=Color(0xff23232c),border=BorderStroke(1.dp,Color(0xff393744))){
+            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xff383047)),contentAlignment=Alignment.Center){Text(icon,style=MaterialTheme.typography.headlineMedium,color=Color(0xffded6ff))};Text(title,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(sub,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis,color=Color(0xffaaa8b7))}
         }
     }
     @Composable private fun EmptyCard(title:String,body:String,action:String,onClick:()->Unit){
-        Surface(shape=RoundedCornerShape(20.dp),color=Color(0xff232c34)){Column(Modifier.fillMaxWidth().padding(22.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(title,style=MaterialTheme.typography.titleLarge);Text(body,color=Color(0xffb7c6ce));OutlinedButton(onClick=onClick){Text(action)}}}
+        Surface(shape=RoundedCornerShape(20.dp),color=Color(0xff202029)){Column(Modifier.fillMaxWidth().padding(22.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(title,style=MaterialTheme.typography.titleLarge);Text(body,color=Color(0xffb0adbd));OutlinedButton(onClick=onClick){Text(action)}}}
+    }
+    private val artworkCache=android.util.LruCache<String,Bitmap>(24)
+    private fun readArtwork(id:String):Bitmap?{
+        if(!id.startsWith("content://"))return null
+        artworkCache.get(id)?.let{return it}
+        return try{
+            val reader=MediaMetadataRetriever()
+            val bytes=try{reader.setDataSource(this,Uri.parse(id));reader.embeddedPicture}finally{reader.release()}
+            if(bytes==null)null else{
+                val size=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                BitmapFactory.decodeByteArray(bytes,0,bytes.size,size)
+                var sample=1
+                while(maxOf(size.outWidth,size.outHeight)/sample>768)sample*=2
+                BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})?.also{artworkCache.put(id,it)}
+            }
+        }catch(_:Exception){null}
+    }
+    @Composable private fun AlbumTile(song:Song,onClick:()->Unit){
+        Surface(onClick=onClick,modifier=Modifier.width(150.dp),shape=RoundedCornerShape(18.dp),color=Color.Transparent){
+            Column(Modifier.padding(4.dp)){
+                TrackArt(song,Modifier.fillMaxWidth().aspectRatio(1f))
+                Text(song.title,Modifier.padding(top=9.dp),fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(song.artist,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis,color=Color(0xffaaa8b7))
+            }
+        }
     }
     @Composable private fun TrackArt(song:Song,modifier:Modifier){
         val url=remoteTracks[song.videoId]?.image
-        Box(modifier.clip(RoundedCornerShape(10.dp)).background(Brush.linearGradient(listOf(Color(0xff42645f),Color(0xff293547)))),contentAlignment=Alignment.Center){
-            if(!url.isNullOrBlank())AsyncImage(model=url,contentDescription="앨범 아트",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop) else Text("♫",color=Color(0xffd1e9e2))
+        val localArt by produceState<Bitmap?>(null,song.videoId){
+            value=if(song.videoId.startsWith("content://"))withContext(Dispatchers.IO){readArtwork(song.videoId)} else null
+        }
+        Box(modifier.clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xff51446e),Color(0xff292638)))),contentAlignment=Alignment.Center){
+            val bitmap=localArt
+            if(!url.isNullOrBlank())AsyncImage(model=url,contentDescription="앨범 아트",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+            else if(bitmap!=null)Image(bitmap.asImageBitmap(),contentDescription="앨범 아트",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+            else Text("♫",style=MaterialTheme.typography.headlineMedium,color=Color(0xffe1d9f9))
         }
     }
     @Composable private fun SongRow(song:Song,onClick:()->Unit){
         val remote=remoteTracks[song.videoId]
-        Surface(onClick=onClick,shape=RoundedCornerShape(14.dp),color=Color(0x99232b33)){
+        Surface(onClick=onClick,shape=RoundedCornerShape(14.dp),color=Color(0x701e1e26)){
             Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
                 TrackArt(song,Modifier.size(54.dp))
-                Column(Modifier.weight(1f)){Text(song.title,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis);Text(song.artist,style=MaterialTheme.typography.bodySmall,color=Color(0xffb7c6ce),maxLines=1);if(remote!=null)Text("Jamendo · "+remote.license,style=MaterialTheme.typography.labelSmall,color=Color(0xffa1b8b8),maxLines=1)}
+                Column(Modifier.weight(1f)){Text(song.title,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis);Text(song.artist,style=MaterialTheme.typography.bodySmall,color=Color(0xffb0adbd),maxLines=1);if(remote!=null)Text("Jamendo · "+remote.license,style=MaterialTheme.typography.labelSmall,color=Color(0xffaaa4c1),maxLines=1)}
                 if(remote==null)TextButton(onClick={if(song.videoId.startsWith("content://"))toggleFavorite(song) else remoteTracks[song.videoId]?.let{track->runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(track.page)))}}}){Text(if(song.videoId.startsWith("content://"))if(favorites.contains(song.videoId))"♥" else "♡" else "출처")}
                 else TextButton(onClick={runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(remote.page)))}}){Text("출처")}
-                Text("▶",color=Color(0xffcae3db))
+                Icon(Icons.Rounded.PlayArrow,contentDescription=null,modifier=Modifier.size(20.dp),tint=Color(0xffded8ff))
             }
         }
     }
@@ -360,7 +416,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(c,song.videoId){
             while(true){ duration=c.duration.coerceAtLeast(0L);if(!sliding)position=c.currentPosition.coerceAtLeast(0L);delay(250) }
         }
-        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xff37303d),Color(0xff16151c),Color(0xff0c0c11)))).systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally){
+        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xff322b46),Color(0xff16151c),Color(0xff0c0c11)))).systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 TextButton(onClick={expanded=false}){Text("⌄ 닫기")}
                 Text("NOW PLAYING",Modifier.weight(1f))
