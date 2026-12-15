@@ -99,6 +99,8 @@ class MainActivity : ComponentActivity() {
     }
     private lateinit var providers: ProviderStore
     private lateinit var registry: ProviderRegistry
+    private lateinit var personal:PersonalSourceStore
+    private lateinit var personalRegistry:PersonalSourceRegistry
     private val networkPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
         if(uri!=null)try {
             val c=contentResolver.openInputStream(uri)?.use { ProviderConfigCodec.decode(it) } ?: error("파일을 열 수 없습니다.")
@@ -151,6 +153,8 @@ class MainActivity : ComponentActivity() {
         loadSongs()
         providers=ProviderStore(applicationContext)
         registry=ProviderRegistry(providers)
+        personal=PersonalSourceStore(applicationContext)
+        personalRegistry=PersonalSourceRegistry(personal)
         favorites.addAll(getSharedPreferences("library", MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet())
         connection = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         connection.addListener({
@@ -164,6 +168,7 @@ class MainActivity : ComponentActivity() {
                     override fun onIsPlayingChanged(value: Boolean) { playing = value }
                     override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                         now=resolvedSong(item)
+                        if(item?.mediaId?.startsWith("owned:")==true)note="재생 소스: "+(item.mediaMetadata.extras?.getString("own_source") ?: "개인 서버")
                     }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) { note = "재생 실패: " + error.errorCodeName }
                 })
@@ -229,6 +234,18 @@ class MainActivity : ComponentActivity() {
             .setMediaMetadata(MediaMetadata.Builder().setTitle(it.title).setArtist(it.artist).setAlbumTitle(it.albumName).build()).build() },selected,0)
         c.prepare(); c.play()
     }
+    private fun playPersonal(choices:List<RecordingChoice>,selected:Int,version:LibraryRecording?=null){
+        if(choices.isEmpty() || selected !in choices.indices)return
+        val c=player ?: run {note="재생 서비스 연결 중";return}
+        val queue=choices.mapIndexed { i,choice->
+            val track=if(i==selected && version!=null && choice.versions.any{it.mediaId==version.mediaId}) version else choice.preferred
+            val alternatives=if(personal.fallback)choice.versions.filter{it.mediaId!=track.mediaId}.map{it.mediaId} else emptyList()
+            val extras=Bundle().apply{putStringArrayList("own_fallback",ArrayList(alternatives));putString("own_source",track.sourceName)}
+            MediaItem.Builder().setMediaId(track.mediaId).setUri(Uri.parse(track.mediaId))
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).setExtras(extras).build()).build()
+        }
+        c.setMediaItems(queue,selected,0);c.prepare();c.play()
+    }
     @Composable private fun Screen() {
         var tab by remember { mutableIntStateOf(0) }
         var query by remember { mutableStateOf("") }
@@ -245,6 +262,14 @@ class MainActivity : ComponentActivity() {
         var catalog by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
         var catalogMessage by remember { mutableStateOf("") }
         var catalogBusy by remember { mutableStateOf(false) }
+        var personalResults by remember { mutableStateOf<List<RecordingChoice>>(emptyList()) }
+        var personalBusy by remember { mutableStateOf(false) }
+        val personalProfiles=personal.profiles.toList()
+        LaunchedEffect(tab,source,searchCount,personalProfiles,personal.qualityFirst){
+            if(tab!=1 || source!=2){personalBusy=false;return@LaunchedEffect}
+            personalResults=emptyList();personalBusy=true
+            try{personalResults=personalRegistry.search(submittedQuery)}finally{personalBusy=false}
+        }
         val provider=providers.config.provider
         LaunchedEffect(tab,source,provider,providers.config,providers.youtubeKey,providers.jellyfinToken,catalogKind,searchCount,group) {
             catalog=emptyList();catalogMessage=""
@@ -381,10 +406,50 @@ class MainActivity : ComponentActivity() {
                             }
                             if(tab==1){
                                 item {SearchField(query=query,onQueryChange={query=it},onSubmit=submit)}
-                                item {Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=source==0,onClick={source=0},label={Text("기기 음악")});FilterChip(selected=source==1,onClick={source=1;submit()},label={Text("온라인")})}}
+                                item {Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=source==0,onClick={source=0},label={Text("기기 음악")});FilterChip(selected=source==1,onClick={source=1;submit()},label={Text("온라인")});FilterChip(selected=source==2,onClick={source=2;submit()},label={Text("개인 서버")})}}
                                 if(source==0){
                                     if(filtered.isEmpty())item {EmptyCard(if(query.isBlank())"보관함이 비어 있어요" else "일치하는 기기 음악 없음","기기에 저장된 곡만 검색합니다.","음악 추가",{picker.launch(arrayOf("audio/*"))})}
                                     else items(filtered,key={it.videoId}){song->SongRow(song){playList(filtered,filtered.indexOf(song))}}
+                                } else if(source==2){
+                                    item {
+                                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                            Column(Modifier.weight(1f)){
+                                                Text("내 음악 서버 · "+personalProfiles.size+"개")
+                                                Text(if(personal.qualityFirst)"음질 우선" else "서버 순서 우선",style=MaterialTheme.typography.bodySmall)
+                                            }
+                                            TextButton(onClick=openSettings){Text("서버 관리")}
+                                        }
+                                    }
+                                    if(personalBusy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
+                                    if(!personalBusy && personalResults.isEmpty())item{
+                                        Text(if(personalProfiles.isEmpty())"설정에서 권한이 있는 Jellyfin 서버를 추가하세요." else "검색 결과가 없습니다. 연결 상태와 검색어를 확인하세요.",color=Color(0xffadb3bc))
+                                    }
+                                    items(personalResults,key={it.preferred.mediaId}){ choice ->
+                                        val r=choice.preferred
+                                        var versionsOpen by remember { mutableStateOf(false) }
+                                        Surface(onClick={playPersonal(personalResults,personalResults.indexOf(choice))},shape=RoundedCornerShape(14.dp),color=Color(0xff191c21)){
+                                            Column(Modifier.fillMaxWidth().padding(12.dp)){
+                                                Row(verticalAlignment=Alignment.CenterVertically){
+                                                    Column(Modifier.weight(1f)){
+                                                        Text(r.title,fontWeight=FontWeight.Medium,maxLines=2)
+                                                        Text(r.artist+" · "+r.sourceName,style=MaterialTheme.typography.bodySmall,color=Color(0xffa5b3c3))
+                                                        Text(r.quality.label(),style=MaterialTheme.typography.labelSmall,color=Color(0xff88befc))
+                                                    }
+                                                    Text("▶")
+                                                }
+                                                if(choice.versions.size>1){
+                                                    Box{
+                                                        TextButton(onClick={versionsOpen=true}){Text("버전 "+choice.versions.size+"개")}
+                                                        DropdownMenu(expanded=versionsOpen,onDismissRequest={versionsOpen=false}){
+                                                            choice.versions.forEach { v ->
+                                                                DropdownMenuItem(text={Text(v.sourceName+" · "+v.quality.label())},onClick={versionsOpen=false;playPersonal(personalResults,personalResults.indexOf(choice),v)})
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 } else {
                                     item {
                                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -460,7 +525,7 @@ class MainActivity : ComponentActivity() {
 
             }
         }
-        if(settings)ProviderSettings(this,providers,registry,onImport={networkPicker.launch(arrayOf("*/*"))},onConf={confExport.launch("provider.conf")},onZip={zipExport.launch("OUR-MUSIC-provider.zip")},onDismiss={settings=false},onMusic={openOfficial("https://music.youtube.com/")},onExternal={url->openOfficial(url)})
+        if(settings)ProviderSettings(this,providers,registry,personal,personalRegistry,onImport={networkPicker.launch(arrayOf("*/*"))},onConf={confExport.launch("provider.conf")},onZip={zipExport.launch("OUR-MUSIC-provider.zip")},onDismiss={settings=false},onMusic={openOfficial("https://music.youtube.com/")},onExternal={url->openOfficial(url)})
     }
     @Composable private fun ActionTile(icon:String,title:String,sub:String,onClick:()->Unit){
         Surface(onClick=onClick,modifier=Modifier.width(158.dp),shape=RoundedCornerShape(18.dp),color=Color(0xff1c2026),border=BorderStroke(1.dp,Color(0xff2a3038))){

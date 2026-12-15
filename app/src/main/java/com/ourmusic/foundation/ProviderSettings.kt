@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProviderSettings(
-    context:Context,store:ProviderStore,registry:ProviderRegistry,
+    context:Context,store:ProviderStore,registry:ProviderRegistry,personal:PersonalSourceStore,personalRegistry:PersonalSourceRegistry,
     onImport:()->Unit,onConf:()->Unit,onZip:()->Unit,onDismiss:()->Unit,onMusic:()->Unit,onExternal:(String)->Unit
 ) {
     val scope=rememberCoroutineScope()
@@ -74,8 +74,10 @@ fun ProviderSettings(
                 }}}){Text(if(busy)"확인 중" else "연결 테스트")}
             }
             HorizontalDivider()
+            PersonalSourceSettings(personal,personalRegistry)
+            HorizontalDivider()
             Text("모듈 설정 파일",style=MaterialTheme.typography.titleMedium)
-            Text("CONF/ZIP은 공급자와 연결 설정만 포함합니다. API 키와 토큰은 제외합니다.",style=MaterialTheme.typography.bodySmall)
+            Text("CONF/ZIP은 기존 공급자와 연결 설정만 포함합니다. 개인 서버 프로필과 API 키·토큰은 내보내지 않습니다.",style=MaterialTheme.typography.bodySmall)
             TextButton(onClick=onImport){Text("CONF / ZIP 가져오기")}
             Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
                 TextButton(onClick={if(save())onConf()}){Text("CONF 내보내기")}
