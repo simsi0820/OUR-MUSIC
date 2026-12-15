@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.7 signed release APK
+name: Build OUR MUSIC V1.8 signed release APK
 on:
   push:
     paths:
@@ -957,7 +957,7 @@ jobs:
           p.write_text(s)
           p=base/"StreamingActivity.java";s=p.read_text()
           a=s.index("String direct=videoId(getIntent()")
-          b=s.index('button("‹ OUR MUSIC",this::finish);TextView title=',a)
+          b=s.rindex('button(',a,s.index('TextView title=text("공식 스트리밍",28);',a))
           s=s[:a]+'''String direct=videoId(getIntent().getStringExtra("video_id")==null?"":getIntent().getStringExtra("video_id"));
                   if(direct!=null){buildNowPlaying(direct);return;}
                   '''+s[b:]
@@ -1064,6 +1064,72 @@ jobs:
           s=s.replace('@Override protected void onDestroy(){','private void commandPause(){if(web!=null)web.evaluateJavascript("try{if(window.ourPlayer)window.ourPlayer.pauseVideo()}catch(e){}",null);}\n    @Override protected void onDestroy(){nowHandler.removeCallbacks(pulse);coverWorker.shutdownNow();')
           p.write_text(s)
           PY
+      - name: Apply V1.8 native audio source resolution
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("source/OUR-MUSIC")
+          p=root/"app/build.gradle";s=p.read_text()
+          assert s.count("versionCode 107; versionName '1.7'")==1
+          p.write_text(s.replace("versionCode 107; versionName '1.7'","versionCode 108; versionName '1.8'"))
+          base=root/"app/src/main/java/com/ourmusic/player"
+          p=base/"MainActivity.java";s=p.read_text()
+          s=s.replace("OUR MUSIC · V1.7","OUR MUSIC · V1.8")
+          a=s.index("private void openMusic(YouTubeCatalog.Item item)")
+          b=s.index("private void linkLocal(",a)
+          s=s[:a]+r'''private String normalizedSong(String value){
+                  if(value==null)return "";
+                  return java.text.Normalizer.normalize(android.text.Html.fromHtml(value,android.text.Html.FROM_HTML_MODE_LEGACY).toString(),java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replaceAll("\\s+"," ").trim();
+              }
+              private String normalizedArtist(String value){
+                  return normalizedSong(value).replaceFirst(" [–-] topic$","").trim();
+              }
+              private Track nativeMatch(YouTubeCatalog.Item item){
+                  Track linked=linkedLocal(item);if(linked!=null)return linked;
+                  if(!sources().getBoolean("automatic_local_match",true))return null;
+                  String name=normalizedSong(item.title),artist=normalizedArtist(item.channel);
+                  if(name.isEmpty()||artist.isEmpty())return null;
+                  Track found=null;
+                  for(Track track:library){
+                      if(!"Local".equals(track.source))continue;
+                      if(!name.equals(normalizedSong(track.title))||!artist.equals(normalizedArtist(track.artist)))continue;
+                      if(found!=null&&!found.uri.equals(track.uri))return null;
+                      found=track;
+                  }
+                  return found;
+              }
+              private void openMusic(YouTubeCatalog.Item item){
+                  if(sources().getBoolean("prefer_local",true)){
+                      Track selected=nativeMatch(item);
+                      if(selected!=null){
+                          ArrayList<Track> queue=new ArrayList<>();HashSet<String> used=new HashSet<>();
+                          ArrayList<YouTubeCatalog.Item> candidates=new ArrayList<>(tab==1?musicResults:discovery);
+                          int index=0;
+                          for(YouTubeCatalog.Item entry:candidates){
+                              Track t=nativeMatch(entry);if(t==null||!used.add(t.uri))continue;
+                              if(t.uri.equals(selected.uri))index=queue.size();
+                              queue.add(t);
+                          }
+                          if(!used.contains(selected.uri)){queue.add(0,selected);index=0;}
+                          play(queue,index);
+                          if(!expanded)revealPlayer(true);
+                          return;
+                      }
+                  }
+                  if(sources().getBoolean("native_only",false)||adFreeOnly){
+                      new AlertDialog.Builder(this).setTitle("네이티브 재생 음원 없음").setMessage("이 곡과 연결된 기기 음원이 없습니다. 보관함의 파일을 연결하면 화면을 꺼도 재생할 수 있습니다.").setPositiveButton("음원 연결",(d,w)->linkLocal(item)).setNegativeButton("닫기",null).show();return;
+                  }
+                  officialVideo(item);
+              }
+              '''+s[b:]
+          old='sourceToggle(priorities,"1   기기 음악","같은 곡에 직접 연결한 FLAC · MP3 등 기기 파일을 우선 재생합니다.","prefer_local",true,null);'
+          assert s.count(old)==1
+          s=s.replace(old,'''sourceToggle(priorities,"1   기기 음악","연결한 FLAC · MP3 파일을 네이티브 플레이어에서 우선 재생합니다.","prefer_local",true,null);
+                  sourceToggle(priorities,"동일 곡 자동 연결","보관함의 곡명과 아티스트가 정확히 일치할 때 자동 연결합니다. 중복 후보는 직접 선택해야 합니다.","automatic_local_match",true,null);
+                  sourceToggle(priorities,"네이티브 재생 전용","기기 음원이 없을 때 YouTube 영상으로 자동 이동하지 않습니다.","native_only",false,null);''')
+          s=s.replace('sourceRow(priorities,"2   YouTube","기기 파일이 연결되지 않은 경우 공식 영상 재생 · 네트워크 및 광고 조건 적용","항상 켬",null);','sourceRow(priorities,"2   YouTube","네이티브 음원이 없을 때 공식 영상 플레이어 사용 · 화면 표시 및 서비스 조건 적용","보조",null);')
+          p.write_text(s)
+          PY
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -1084,16 +1150,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.7.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.7.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.8.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.8.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.7.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.8.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.7-APK
-          path: output/OUR-MUSIC-V1.7.apk
+          name: OUR-MUSIC-V1.8-APK
+          path: output/OUR-MUSIC-V1.8.apk
           if-no-files-found: error
