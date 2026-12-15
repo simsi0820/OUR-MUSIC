@@ -43,13 +43,15 @@ final class StudioAudioSettings {
         SeekBar cross=slider(c,box,"헤드폰 크로스피드",0,30,p.getInt("crossfeed",0),"%");
         CheckBox mono=check(c,box,"모노 합성",p.getBoolean("mono",false));
         CheckBox limit=check(c,box,"샘플 피크 리미터 (-1 dBFS)",p.getBoolean("limiter",true));
+        CheckBox rg=check(c,box,"ReplayGain · 태그 기반 음량 평준화 (감쇠만)",p.getBoolean("replaygain",false));
+        CheckBox album=check(c,box,"ReplayGain 앨범 기준 우선",p.getBoolean("replaygain_album",false));
         ScrollView scroll=new ScrollView(c);scroll.addView(box);
         new AlertDialog.Builder(c).setTitle("OUR MUSIC · Studio Audio").setView(scroll)
             .setPositiveButton("저장",(d,w)->{
                 SharedPreferences.Editor e=p.edit().putBoolean("studio",studio.isChecked())
                   .putInt("preamp",pre.getProgress()-18).putInt("balance",bal.getProgress()-100)
                   .putInt("crossfeed",cross.getProgress()).putBoolean("mono",mono.isChecked())
-                  .putBoolean("limiter",limit.isChecked());
+                  .putBoolean("limiter",limit.isChecked()).putBoolean("replaygain",rg.isChecked()).putBoolean("replaygain_album",album.isChecked());
                 for(int i=0;i<bands.length;i++)e.putInt("band"+i,bands[i].getProgress()-12);
                 e.apply();
             }).setNeutralButton("초기화",(d,w)->p.edit().clear().apply()).setNegativeButton("닫기",null).show();
