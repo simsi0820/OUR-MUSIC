@@ -5,6 +5,8 @@ import android.net.Uri;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.Player;
+import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
@@ -21,12 +23,13 @@ final class NativePlaybackEngine {
             .setBufferDurationsMs(20000, 50000, 1500, 3500)
             .build();
         boolean studio = StudioAudioSettings.enabled(context);
+        StudioDspProcessor processor=studio?new StudioDspProcessor(context):null;
         DefaultRenderersFactory renderers = studio ? new DefaultRenderersFactory(context) {
             @Override protected AudioSink buildAudioSink(Context c, boolean floatOutput, boolean playbackParams) {
                 return new DefaultAudioSink.Builder(c)
                     .setEnableFloatOutput(false)
                     .setEnableAudioTrackPlaybackParams(playbackParams)
-                    .setAudioProcessors(new AudioProcessor[]{new StudioDspProcessor(c)})
+                    .setAudioProcessors(new AudioProcessor[]{processor})
                     .build();
             }
         } : new DefaultRenderersFactory(context).setEnableAudioFloatOutput(true);
@@ -39,6 +42,10 @@ final class NativePlaybackEngine {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true);
         player.setTrackSelectionParameters(player.getTrackSelectionParameters()
             .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build());
+        if(processor!=null)player.addListener(new Player.Listener(){
+            @Override public void onTracksChanged(Tracks tracks){processor.setReplayGain(ReplayGainEngine.fromTracks(tracks));}
+            @Override public void onMediaItemTransition(MediaItem item,int reason){processor.setReplayGain(ReplayGainEngine.fromTracks(player.getCurrentTracks()));}
+        });
         player.setHandleAudioBecomingNoisy(true);
         player.setWakeMode(C.WAKE_MODE_LOCAL);
         return player;
