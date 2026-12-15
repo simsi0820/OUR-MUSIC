@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V1.9.7 online UI preview APK
+name: Build OUR MUSIC V1.9.8 Spotify linking APK
 on:
   push:
     paths:
@@ -1881,7 +1881,7 @@ jobs:
           s=s.replace('.setDuration(open?620:420)','.setDuration(open?360:240)').replace('.setDuration(540)\n                      .setInterpolator(springCurve(6.5f,10.7f))','.setDuration(300)\n                      .setInterpolator(springCurve(6.5f,10.7f))')
           p.write_text(s)
           PY
-      - name: Apply V1.9.7 online music UI preview
+      - name: Apply V1.9.8 Spotify source linking
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -1891,7 +1891,7 @@ jobs:
           p=root/"app/build.gradle"
           s=p.read_text()
           assert s.count("versionCode 116; versionName '1.9.5'")==1
-          p.write_text(s.replace("versionCode 116; versionName '1.9.5'","versionCode 118; versionName '1.9.7'"))
+          p.write_text(s.replace("versionCode 116; versionName '1.9.5'","versionCode 119; versionName '1.9.8'"))
           def method(s, signature, body):
               matches=list(re.finditer(signature,s))
               assert len(matches)==1,(signature,len(matches))
@@ -1907,30 +1907,40 @@ jobs:
                       if depth==0:return s[:a+1]+"\n"+body+"\n    "+s[t.start():]
               raise ValueError(signature)
           p=base/"MainActivity.java";s=p.read_text()
-          s=s.replace("OUR MUSIC · V1.9.5","OUR MUSIC · V1.9.7")
+          s=s.replace("OUR MUSIC · V1.9.5","OUR MUSIC · V1.9.8")
           s=method(s,r"private\s+String\s+apiKey\(\)\s*\{",'        return "";')
           s=method(s,r"private\s+void\s+configureMusic\(\)\s*\{",'        getSharedPreferences("youtube_config",MODE_PRIVATE).edit().remove("api_key").apply();')
           s=method(s,r"private\s+void\s+loadDiscovery\(\)\s*\{",'        discovery.clear();')
-          # Reuse the existing authorized streaming source and Media3 queue.
-          s=method(s,r"private\s+void\s+discoverySection\(\)\s*\{",'''        if(!featuredRequested){featuredRequested=true;loadFeatured();}
-                  section("추천 음악");
-                  if(featured.isEmpty())page.addView(txt(featuredStatus,14,MUTED,false));
-                  else rows(new ArrayList<>(featured));
-                  gap(page,8);page.addView(button("추천 새로고침",this::loadFeatured));''')
+          s=method(s,r"private\s+void\s+discoverySection\(\)\s*\{",'''        section("Spotify");
+                  page.addView(txt("Spotify 앱에서 추천 음악과 플레이리스트를 탐색하세요.",14,MUTED,false));
+                  gap(page,8);page.addView(button("Spotify 열기",()->openSpotifyLink("https://open.spotify.com/")));
+                  gap(page,8);page.addView(button("Spotify 음악 검색",()->select(1,true)));''')
           anchor="private void home(){"
-          if anchor not in s: raise ValueError("home anchor missing")
-          s=s.replace(anchor,r'''private final ArrayList<Track> featured=new ArrayList<>();
-              private String featuredStatus="추천 음악 불러오는 중…";
-              private boolean featuredRequested=false,featuredLoading=false;
-              private void loadFeatured(){
-                  if(featuredLoading)return;
-                  featuredLoading=true;featuredStatus="추천 음악 불러오는 중…";
-                  work.execute(()->{
-                      try{
-                          List<Track> found=AudiusCatalog.search("pop");
-                          ui.post(()->{if(destroyed)return;featuredLoading=false;featured.clear();featured.addAll(found.subList(0,Math.min(12,found.size())));featuredStatus=featured.isEmpty()?"표시할 음악이 없습니다.":"추천 음악";if(tab==0||tab==4)renderPage(false);});
-                      }catch(Exception e){ui.post(()->{if(destroyed)return;featuredLoading=false;featuredStatus="추천 음악 연결 실패 · 새로고침을 눌러 다시 시도하세요.";if(tab==0||tab==4)renderPage(false);});}
-                  });
+          assert s.count(anchor)==1
+          s=s.replace(anchor,r'''private void openSpotifyLink(String url){
+                  Uri uri=Uri.parse(url);
+                  if(!"https".equals(uri.getScheme())||!"open.spotify.com".equals(uri.getHost())||uri.getUserInfo()!=null||uri.getPort()!=-1){toast("Spotify 공식 링크만 사용할 수 있습니다.");return;}
+                  Intent intent=new Intent(Intent.ACTION_VIEW,uri);
+                  intent.putExtra(Intent.EXTRA_REFERRER,Uri.parse("android-app://"+getPackageName()));
+                  intent.setPackage("com.spotify.music");
+                  try{startActivity(intent);}catch(android.content.ActivityNotFoundException e){
+                      intent.setPackage(null);
+                      try{startActivity(intent);}catch(android.content.ActivityNotFoundException ignored){toast("Spotify 앱 또는 브라우저가 필요합니다.");}
+                  }
+              }
+              private void openSpotifySearch(String term){
+                  String value=term.trim();
+                  if(value.isEmpty()){toast("검색어를 입력하세요");return;}
+                  openSpotifyLink("https://open.spotify.com/search/"+Uri.encode(value));
+              }
+              private void spotifySharedLink(){
+                  EditText entry=new EditText(this);entry.setSingleLine(true);entry.setHint("https://open.spotify.com/track/…");
+                  entry.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+                  new AlertDialog.Builder(this).setTitle("Spotify 공유 링크 열기").setView(entry)
+                    .setPositiveButton("열기",(d,w)->{String value=entry.getText().toString().trim();Uri uri=Uri.parse(value);
+                        if(uri.getPath()==null||!uri.getPath().matches("/(?:intl-[a-zA-Z-]+/)?(?:track|album|playlist|artist|episode|show)/[A-Za-z0-9]+")){toast("Spotify 곡 또는 재생목록 공유 링크를 입력하세요.");return;}
+                        openSpotifyLink(value);})
+                    .setNegativeButton("취소",null).show();
               }
               private void home(){''',1)
           s=method(s,r"private\s+void\s+home\(\)\s*\{",'''        title("홈","OUR MUSIC");
@@ -1951,28 +1961,40 @@ jobs:
                   if(favorites.isEmpty())page.addView(txt("좋아하는 곡을 추가하세요.",14,MUTED,false));
                   else speedGrid(new ArrayList<>(favorites.values()));''')
           s=method(s,r"private\s+void\s+searchMusic\(\)\s*\{",'''        if(query.trim().isEmpty()){toast("검색어를 입력하세요");return;}
-                  searchAudius(query.trim());''')
+                  openSpotifySearch(query.trim());''')
           s=method(s,r"private\s+void\s+search\(\)\s*\{",'''        title("검색","음악 · 아티스트");
                   EditText input=new EditText(this);input.setSingleLine(true);input.setTextColor(WHITE);
                   input.setHintTextColor(MUTED);input.setHint("곡명 또는 아티스트");input.setText(query);
                   input.setTextSize(16);input.setBackground(glass(20,false));pad(input,14,10);
                   page.addView(input,new LinearLayout.LayoutParams(-1,dp(54)));gap(page,10);
-                  page.addView(button("음악 검색",()->{query=input.getText().toString().trim();searchMusic();}));
+                  page.addView(button("Spotify에서 검색",()->{query=input.getText().toString().trim();searchMusic();}));gap(page,8);page.addView(button("Spotify 공유 링크 열기",this::spotifySharedLink));
                   input.setOnEditorActionListener((v,id,e)->{query=input.getText().toString().trim();searchMusic();return true;});
-                  gap(page,14);section("온라인 음악");
-                  page.addView(txt(audiusStatus,13,MUTED,false));
-                  rows(new ArrayList<>(audiusResults));
+                  gap(page,14);page.addView(txt("Spotify 앱 또는 웹에서 검색 결과와 재생을 이용합니다.",13,MUTED,false));
                   gap(page,18);section("내 음악");
                   ArrayList<Track> local=new ArrayList<>();
                   for(Track t:library)if((t.title+" "+t.artist).toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT)))local.add(t);
                   if(local.isEmpty())page.addView(txt("일치하는 기기 음악이 없습니다.",14,MUTED,false));
                   else rows(local);''')
           s=method(s,r"private\s+void\s+connectionSettings\(\)\s*\{",'''        new AlertDialog.Builder(this).setTitle("음원 관리")
-                      .setMessage("온라인 공개 스트리밍과 기기 음악을 지원합니다. YouTube 검색 API 키는 사용하지 않습니다.")
-                      .setItems(new String[]{"온라인 음악 검색","기기 음악 가져오기","저장된 YouTube 검색 키 삭제"},(d,i)->{if(i==0)select(1,true);else if(i==1)pick();else configureMusic();})
+                      .setItems(new String[]{"Spotify 열기","Spotify 공유 링크 열기","기기 음악 가져오기","저장된 YouTube 검색 키 삭제"},(d,i)->{if(i==0)openSpotifyLink("https://open.spotify.com/");else if(i==1)spotifySharedLink();else if(i==2)pick();else configureMusic();})
                       .setNegativeButton("닫기",null).show();''')
           s=s.replace('section("홈 개인화");page.addView(button("음악 취향 설정 및 초기화",this::chooseTaste));','')
           s=s.replace('getSharedPreferences("youtube_config",MODE_PRIVATE).getString("api_key","")','""')
+          # Remove the obsolete online catalog and all call sites from the generated Java.
+          s=method(s,r"private\s+void\s+searchAudius\(String term\)\s*\{",'')
+          s,n=re.subn(r"private\s+void\s+searchAudius\(String term\)\s*\{\s*\}","",s)
+          assert n==1
+          for pattern in [r"private final ArrayList<Track> audiusResults=new ArrayList<>\(\);",r'private String audiusStatus="[^"]*";',r"private int audiusGeneration=0;"]:
+              s,n=re.subn(pattern,"",s)
+              assert n==1,pattern
+          s=s.replace('searchAudius(query)','openSpotifySearch(query)')
+          s=s.replace("Audius에서 검색","Spotify에서 검색").replace("검색의 Audius 항목에서 공개 음원을 찾거나","Spotify에서 음악을 찾거나")
+          assert not re.search("audius",s,re.I),"Unexpected Audius reference in MainActivity"
+          service=base/"PlaybackService.java"
+          ps=service.read_text()
+          assert ps.count(" || AudiusCatalog.accepts(u)")==1
+          service.write_text(ps.replace(" || AudiusCatalog.accepts(u)",""),encoding="utf-8")
+          (base/"AudiusCatalog.java").unlink()
           # The navigation lens, glass shells and playback/DSP implementation are intentionally untouched.
           p.write_text(s,encoding="utf-8")
           p=base/"StreamingActivity.java";s=p.read_text()
@@ -1999,16 +2021,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.7.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.7.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V1.9.8.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V1.9.8.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.7.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V1.9.8.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V1.9.7-APK
-          path: output/OUR-MUSIC-V1.9.7.apk
+          name: OUR-MUSIC-V1.9.8-APK
+          path: output/OUR-MUSIC-V1.9.8.apk
           if-no-files-found: error
