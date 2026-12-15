@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.Context
 import android.content.SharedPreferences
 import android.media.audiofx.Equalizer
+import android.media.audiofx.PresetReverb
+import androidx.media3.common.AuxEffectInfo
 import android.net.Uri
 import androidx.media3.common.MediaItem
 import com.google.common.util.concurrent.Futures
@@ -21,9 +23,11 @@ import androidx.media3.session.MediaSessionService
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var equalizer:Equalizer?=null
+    private var reverb:PresetReverb?=null
+    private var engine:ExoPlayer?=null
     private var sessionId=0
     private lateinit var audioPrefs:SharedPreferences
-    private val eqChange=SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if(key=="eq")updateEq() }
+    private val eqChange=SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if(key=="eq" || key?.startsWith("eq_b")==true)updateEq() else if(key=="reverb" || key=="reverb_level")updateReverb() }
     private fun updateEq() {
         equalizer?.release();equalizer=null
         val preset=audioPrefs.getString("eq","OFF")
@@ -37,6 +41,7 @@ class PlaybackService : MediaSessionService() {
                     "BASS"->if(freq<250)400 else 0
                     "VOICE"->if(freq in 400..3500)300 else -100
                     "TREBLE"->if(freq>=3000)350 else 0
+                    "CUSTOM"->{val centers=listOf(60,250,1000,4000,12000);val nearest=centers.indices.minByOrNull { kotlin.math.abs(kotlin.math.ln((freq.coerceAtLeast(1).toDouble())/centers[it])) } ?: 0; audioPrefs.getInt("eq_b"+nearest,0).coerceIn(-6,6)*100}
                     else->0
                 }
                 eq.setBandLevel(i.toShort(),gain.coerceIn(range[0].toInt(),range[1].toInt()).toShort())
@@ -44,11 +49,25 @@ class PlaybackService : MediaSessionService() {
             eq.enabled=true
         }catch(_:Exception){equalizer?.release();equalizer=null}
     }
+    private fun updateReverb() {
+        val p=engine ?: return
+        try{p.setAuxEffectInfo(AuxEffectInfo(0,0f))}catch(_:Exception){}
+        reverb?.release();reverb=null
+        val kind=audioPrefs.getString("reverb","OFF")
+        if(kind=="OFF")return
+        try{
+            val r=PresetReverb(0,0);reverb=r
+            r.preset=when(kind){"ROOM"->PresetReverb.PRESET_MEDIUMROOM;"HALL"->PresetReverb.PRESET_LARGEHALL;"PLATE"->PresetReverb.PRESET_PLATE;else->PresetReverb.PRESET_NONE}
+            r.enabled=true
+            p.setAuxEffectInfo(AuxEffectInfo(r.id,audioPrefs.getFloat("reverb_level",.25f).coerceIn(0f,.65f)))
+        }catch(_:Exception){reverb?.release();reverb=null;try{p.setAuxEffectInfo(AuxEffectInfo(0,0f))}catch(_:Exception){}}
+    }
     override fun onCreate() {
         super.onCreate()
         audioPrefs=getSharedPreferences("audio_v3",Context.MODE_PRIVATE)
         audioPrefs.registerOnSharedPreferenceChangeListener(eqChange)
         val player = ExoPlayer.Builder(this).build()
+        engine=player
         player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
         player.setHandleAudioBecomingNoisy(true)
         player.addAnalyticsListener(object:AnalyticsListener {
@@ -58,6 +77,7 @@ class PlaybackService : MediaSessionService() {
         })
         sessionId=player.audioSessionId
         updateEq()
+        updateReverb()
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, player).setSessionActivity(open).setCallback(object:MediaSession.Callback {
             override fun onAddMediaItems(mediaSession:MediaSession,controller:MediaSession.ControllerInfo,mediaItems:List<MediaItem>):ListenableFuture<List<MediaItem>> {
@@ -79,6 +99,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         audioPrefs.unregisterOnSharedPreferenceChangeListener(eqChange)
         equalizer?.release();equalizer=null
+        reverb?.release();reverb=null;engine=null
         session?.let { it.player.release(); it.release() }
         session = null
         super.onDestroy()

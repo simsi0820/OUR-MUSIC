@@ -85,6 +85,18 @@ class MainActivity : ComponentActivity() {
     private var expanded by mutableStateOf(false)
     private var queueOpen by mutableStateOf(false)
     private val songs = mutableStateListOf<Song>()
+    private val lyricCache=mutableStateMapOf<String,String>()
+    private var lyricTarget:String?=null
+    private val lyricPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
+        val target=lyricTarget
+        if(uri!=null && target!=null)try{
+            val raw=contentResolver.openInputStream(uri)?.use{ProviderConfigCodec.readLimited(it,262144)}?.toString(Charsets.UTF_8) ?: error("가사 파일 열기 실패")
+            require(TimedLyrics.parse(raw).isNotEmpty()){"시간 태그가 있는 LRC 파일이 필요합니다."}
+            val key=OfflineLibrary.fileKey(target)
+            getSharedPreferences("lyrics_v3",MODE_PRIVATE).edit().putString(key,raw).apply()
+            lyricCache[target]=raw;note="동기화 가사 저장 완료"
+        }catch(e:Exception){note=e.message ?: "가사 파일 가져오기 실패"}
+    }
     private lateinit var providers: ProviderStore
     private lateinit var registry: ProviderRegistry
     private val networkPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
@@ -448,7 +460,7 @@ class MainActivity : ComponentActivity() {
 
             }
         }
-        if(settings)ProviderSettings(this,providers,registry,onImport={networkPicker.launch(arrayOf("*/*"))},onConf={confExport.launch("provider.conf")},onZip={zipExport.launch("OUR-MUSIC-provider.zip")},onDismiss={settings=false},onMusic={openOfficial("https://music.youtube.com/")})
+        if(settings)ProviderSettings(this,providers,registry,onImport={networkPicker.launch(arrayOf("*/*"))},onConf={confExport.launch("provider.conf")},onZip={zipExport.launch("OUR-MUSIC-provider.zip")},onDismiss={settings=false},onMusic={openOfficial("https://music.youtube.com/")},onExternal={url->openOfficial(url)})
     }
     @Composable private fun ActionTile(icon:String,title:String,sub:String,onClick:()->Unit){
         Surface(onClick=onClick,modifier=Modifier.width(158.dp),shape=RoundedCornerShape(18.dp),color=Color(0xff1c2026),border=BorderStroke(1.dp,Color(0xff2a3038))){
@@ -517,6 +529,15 @@ class MainActivity : ComponentActivity() {
         var repeat by remember { mutableIntStateOf(c.repeatMode) }
         var speed by remember { mutableFloatStateOf(c.playbackParameters.speed) }
         var volume by remember { mutableFloatStateOf(c.volume) }
+        val actionScope=rememberCoroutineScope()
+        var offlineBusy by remember(song.videoId){mutableStateOf(false)}
+        var showLyrics by remember { mutableStateOf(false) }
+        val savedLyrics=remember(song.videoId){getSharedPreferences("lyrics_v3",MODE_PRIVATE).getString(OfflineLibrary.fileKey(song.videoId),"").orEmpty()}
+        val lyricRaw=lyricCache[song.videoId] ?: savedLyrics
+        val lyricLines=remember(lyricRaw){TimedLyrics.parse(lyricRaw)}
+        val lineIndex=TimedLyrics.active(lyricLines,position)
+        val currentLine=lyricLines.getOrNull(lineIndex)
+        val nextLine=lyricLines.getOrNull(lineIndex+1)
         val cover by produceState<Bitmap?>(null,song.videoId){
             if(!song.videoId.startsWith("content://")){value=null;return@produceState}
             value=withContext(Dispatchers.IO){
@@ -526,8 +547,8 @@ class MainActivity : ComponentActivity() {
                 }catch(_:Exception){null}
             }
         }
-        LaunchedEffect(c,song.videoId){
-            while(true){ duration=c.duration.coerceAtLeast(0L);if(!sliding)position=c.currentPosition.coerceAtLeast(0L);delay(250) }
+        LaunchedEffect(c,song.videoId,showLyrics){
+            while(true){ duration=c.duration.coerceAtLeast(0L);if(!sliding)position=c.currentPosition.coerceAtLeast(0L);delay(if(showLyrics)80 else 250) }
         }
         Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xff16345a),Color(0xff11171f),Color(0xff08090b)))).systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -556,6 +577,37 @@ class MainActivity : ComponentActivity() {
                 TextButton(onClick={speed=if(speed>=2f).5f else speed+.25f;c.playbackParameters=PlaybackParameters(speed)}){Text("속도 ${speed}x")}
                 TextButton(onClick={queueOpen=true}){Text("대기열")}
             }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                TextButton(onClick={showLyrics=!showLyrics}){Text(if(showLyrics)"가사 닫기" else "동기화 가사")}
+                TextButton(onClick={lyricTarget=song.videoId;lyricPicker.launch(arrayOf("*/*"));showLyrics=true}){Text("LRC 가져오기")}
+                TextButton(enabled=!offlineBusy,onClick={offlineBusy=true;actionScope.launch {
+                    try {
+                        val uri=withContext(Dispatchers.IO){OfflineLibrary.save(applicationContext,song.videoId,providers)}
+                        if(songs.none { it.videoId==uri.toString() }){songs.add(Song(uri.toString(),song.title,song.artist,song.albumName,System.currentTimeMillis()/1000));saveSongs()}
+                        note="오프라인 저장 완료 · 보관함에서 재생 가능"
+                    }catch(e:CancellationException){throw e}
+                    catch(e:Exception){note=e.message ?: "오프라인 저장 실패"}
+                    finally{offlineBusy=false}
+                }}){Text(if(offlineBusy)"저장 중" else "오프라인 저장")}
+            }
+            if(showLyrics){
+                Surface(Modifier.fillMaxWidth().padding(top=8.dp),shape=RoundedCornerShape(16.dp),color=Color(0xff1b2635)){
+                    Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                        Text("동기화 가사",style=MaterialTheme.typography.titleMedium)
+                        if(lyricLines.isEmpty())Text("사용 권한이 있는 LRC 또는 Enhanced LRC 파일을 가져오세요.")
+                        else if(currentLine==null)Text("가사 시작 대기 중")
+                        else if(currentLine.words.isEmpty())Text(currentLine.text,style=MaterialTheme.typography.headlineSmall,color=Color(0xff9fc9ff))
+                        else Text(androidx.compose.ui.text.buildAnnotatedString {
+                            currentLine.words.forEach { word ->
+                                pushStyle(androidx.compose.ui.text.SpanStyle(color=if(word.timeMs<=position)Color(0xff90c2ff) else Color(0xff818994),fontWeight=if(word.timeMs<=position)FontWeight.Bold else FontWeight.Normal))
+                                append(word.text);pop()
+                            }
+                        },style=MaterialTheme.typography.headlineSmall)
+                        nextLine?.let{Text(it.text,color=Color(0xff818994),modifier=Modifier.clickable{c.seekTo(it.timeMs)})}
+                    }
+                }
+            }
+            if(note.isNotBlank())Text(note,style=MaterialTheme.typography.bodySmall,color=Color(0xffa5c8eb))
         }
         if(queueOpen)AlertDialog(onDismissRequest={queueOpen=false},title={Text("재생 대기열")},text={
             LazyColumn(Modifier.heightIn(max=400.dp)){
