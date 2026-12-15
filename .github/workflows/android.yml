@@ -1,4 +1,4 @@
-name: Build OUR MUSIC V2.0 Alpha 10 signed APK
+name: Build OUR MUSIC V2.0 Alpha 11 signed release APK
 on:
   push:
     paths:
@@ -2151,6 +2151,44 @@ jobs:
                       }catch(Exception e){ui.post(()->{if(!destroyed&&dialog.isShowing())note.setText("공개 음원 확인 실패 · 연결을 확인하거나 기기 음원을 연결하세요.");});}
                   });''')
           PY
+      - name: Apply V2.0 alpha 11 signal diagnostics
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          root=Path("source/OUR-MUSIC");base=root/"app/src/main/java/com/ourmusic/player"
+          for name in ("SignalReport.java","SignalReportActivity.java"):
+              shutil.copyfile("engine/src/main/java/com/ourmusic/player/"+name,base/name)
+          def edit(p,old,new):
+              s=p.read_text()
+              assert s.count(old)==1,(str(p),old)
+              p.write_text(s.replace(old,new,1))
+          edit(root/"app/build.gradle","versionCode 126; versionName '2.0-alpha10'","versionCode 127; versionName '2.0-alpha11'")
+          edit(base/"MainActivity.java",'title("설정","OUR MUSIC · V2.0 Alpha 10");','title("설정","OUR MUSIC · V2.0 Alpha 11");section("오디오 신호 검사");page.addView(button("파형 · RMS · 피크 · 코덱",()->startActivity(new android.content.Intent(this,SignalReportActivity.class))));')
+          edit(root/"app/src/main/AndroidManifest.xml",'<activity android:name=".NeuralAudioActivity"','<activity android:name=".SignalReportActivity" android:exported="false"/>\n        <activity android:name=".NeuralAudioActivity"')
+          PY
+      - name: Test Alpha 11 signal diagnostics
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cat > "$tmp/SignalReportTest.java" <<'JAVA'
+          package com.ourmusic.player;
+          public final class SignalReportTest {
+              public static void main(String[] args){
+                  SignalReport r=SignalReport.analyze(new float[][]{{.5f,-.5f},{.5f,-.5f}},2);
+                  if(Math.abs(r.rms-.5)>1e-9 || Math.abs(r.peak-.5)>1e-9 || Math.abs(r.correlation-1)>1e-9 || r.clipped!=0)throw new AssertionError("known stereo signal");
+                  r=SignalReport.analyze(new float[][]{{1,-1},{-1,1}},1);
+                  if(r.clipped!=2 || Math.abs(r.correlation+1)>1e-9 || r.envelope[0]!=1)throw new AssertionError("clipping or anti-phase");
+                  r=SignalReport.analyze(new float[][]{{0},{0}},2);
+                  if(r.rms!=0 || !Double.isNaN(r.correlation))throw new AssertionError("silence");
+                  if(Math.abs(SignalReport.db(.5)+6.020599913)>1e-8)throw new AssertionError("dBFS");
+                  System.out.println("Signal diagnostics self-test passed");
+              }
+          }
+          JAVA
+          javac -d "$tmp" engine/src/main/java/com/ourmusic/player/SignalReport.java "$tmp/SignalReportTest.java"
+          java -cp "$tmp" com.ourmusic.player.SignalReportTest
       - name: Compile release APK
         working-directory: source/OUR-MUSIC
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -2171,16 +2209,16 @@ jobs:
           unsigned="source/OUR-MUSIC/app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p output
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha10.apk "$RUNNER_TEMP/our-music-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha10.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out output/OUR-MUSIC-V2.0-alpha11.apk "$RUNNER_TEMP/our-music-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs output/OUR-MUSIC-V2.0-alpha11.apk | tee "$RUNNER_TEMP/our-music-certs.txt"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/our-music-certs.txt")"
           if [[ "${actual,,}" != "${EXPECTED_SHA256,,}" ]]; then
             echo "::error::Signing certificate mismatch. Refusing to publish."
             exit 1
           fi
-          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha10.apk
+          "$tools/zipalign" -c -p 4 output/OUR-MUSIC-V2.0-alpha11.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OUR-MUSIC-V2.0-alpha10-APK
-          path: output/OUR-MUSIC-V2.0-alpha10.apk
+          name: OUR-MUSIC-V2.0-alpha11-APK
+          path: output/OUR-MUSIC-V2.0-alpha11.apk
           if-no-files-found: error
