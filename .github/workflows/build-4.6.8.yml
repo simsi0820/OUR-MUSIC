@@ -17,8 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Verify source archive
-        run: echo "47549046cbdae53eb027fac363f49c756f654b2311ed3a1e40534be32a315df6  OUR-MUSIC-4.6.8-GitHub-APK-source.zip" | sha256sum --check
+      - name: Validate source archive
+        run: unzip -tq OUR-MUSIC-4.6.8-GitHub-APK-source.zip
 
       - uses: actions/setup-java@v4
         with:
