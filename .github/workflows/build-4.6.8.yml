@@ -1,0 +1,52 @@
+name: Build OUR MUSIC 4.6.8 APK
+
+on:
+  push:
+    paths:
+      - 'OUR-MUSIC-4.6.8-GitHub-APK-source.zip'
+      - '.github/workflows/build-4.6.8.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify source archive
+        run: echo "47549046cbdae53eb027fac363f49c756f654b2311ed3a1e40534be32a315df6  OUR-MUSIC-4.6.8-GitHub-APK-source.zip" | sha256sum --check
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+
+      - name: Extract source
+        run: unzip -q OUR-MUSIC-4.6.8-GitHub-APK-source.zip -d source
+
+      - name: Build installable debug APK
+        working-directory: source
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OUR-MUSIC-4.6.8-APK
+          path: source/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
