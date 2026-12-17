@@ -3,7 +3,7 @@ name: Build OUR MUSIC 4.6.8 APK
 on:
   push:
     paths:
-      - 'OUR-MUSIC-4.6.8-GitHub-APK-source.zip'
+      - 'source-parts/**'
       - '.github/workflows/build-4.6.8.yml'
   workflow_dispatch:
 
@@ -17,8 +17,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Validate source archive
-        run: unzip -tq OUR-MUSIC-4.6.8-GitHub-APK-source.zip
+      - name: Reassemble and validate source archive
+        run: |
+          cat source-parts/part-* > /tmp/OUR-MUSIC-4.6.8-source.zip
+          echo "47549046cbdae53eb027fac363f49c756f654b2311ed3a1e40534be32a315df6  /tmp/OUR-MUSIC-4.6.8-source.zip" | sha256sum --check
+          unzip -tq /tmp/OUR-MUSIC-4.6.8-source.zip
 
       - uses: actions/setup-java@v4
         with:
@@ -38,7 +41,7 @@ jobs:
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
 
       - name: Extract source
-        run: unzip -q OUR-MUSIC-4.6.8-GitHub-APK-source.zip -d source
+        run: unzip -q /tmp/OUR-MUSIC-4.6.8-source.zip -d source
 
       - name: Build installable debug APK
         working-directory: source
