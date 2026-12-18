@@ -1,5 +1,4 @@
 name: Build OUR MUSIC 4.6.8 APK
-run-name: Build APK from latest attached 4.6.8 source
 
 on:
   push:
@@ -21,7 +20,7 @@ jobs:
       - name: Reassemble and validate source archive
         run: |
           cat source-parts/part-* > /tmp/OUR-MUSIC-4.6.8-source.zip
-          echo "47549046cbdae53eb027fac363f49c756f654b2311ed3a1e40534be32a315df6  /tmp/OUR-MUSIC-4.6.8-source.zip" | sha256sum --check
+          echo "665986fb91f63ed56573ccb6ec6a82fbabe67c6c91a0544ed74d4fe361122965  /tmp/OUR-MUSIC-4.6.8-source.zip" | sha256sum --check
           unzip -tq /tmp/OUR-MUSIC-4.6.8-source.zip
 
       - uses: actions/setup-java@v4
@@ -29,13 +28,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.1'
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools'
+          packages: 'platform-tools;ndk;27.2.12479018'
           log-accepted-android-sdk-licenses: 'false'
 
       - name: Install Android SDK
@@ -43,6 +46,25 @@ jobs:
 
       - name: Extract source
         run: unzip -q /tmp/OUR-MUSIC-4.6.8-source.zip -d source
+
+      - name: Build WireGuard native libraries
+        working-directory: source/native/wireguard
+        env:
+          NDK_HOME: ${{ runner.workspace }}/android-sdk/ndk/27.2.12479018
+        run: |
+          set -euo pipefail
+          TOOLCHAIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for target in 'arm64-v8a arm64 aarch64-linux-android' 'x86_64 amd64 x86_64-linux-android'; do
+            read -r abi arch triple <<< "$target"
+            export GOOS=android GOARCH="$arch" CGO_ENABLED=1
+            export CC="$TOOLCHAIN/${triple}26-clang"
+            output="../../app/src/main/jniLibs/$abi/libourmusic_wg.so"
+            mkdir -p "$(dirname "$output")"
+            go build -mod=readonly -trimpath -buildmode=c-shared \
+              -ldflags='-s -w -linkmode=external -extldflags=-Wl,-z,max-page-size=16384' \
+              -o "$output" .
+            rm -f "${output%.so}.h"
+          done
 
       - name: Build installable debug APK
         working-directory: source
