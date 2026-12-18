@@ -38,7 +38,9 @@ jobs:
 
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools;ndk;27.2.12479018'
+          packages: |
+            platform-tools
+            ndk;27.2.12479018
           log-accepted-android-sdk-licenses: 'false'
 
       - name: Install Android SDK
@@ -49,10 +51,9 @@ jobs:
 
       - name: Build WireGuard native libraries
         working-directory: source/native/wireguard
-        env:
-          NDK_HOME: ${{ runner.workspace }}/android-sdk/ndk/27.2.12479018
         run: |
           set -euo pipefail
+          NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           TOOLCHAIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for target in 'arm64-v8a arm64 aarch64-linux-android' 'x86_64 amd64 x86_64-linux-android'; do
             read -r abi arch triple <<< "$target"
