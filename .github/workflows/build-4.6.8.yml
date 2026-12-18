@@ -38,13 +38,11 @@ jobs:
 
       - uses: android-actions/setup-android@v3
         with:
-          packages: |
-            platform-tools
-            ndk;27.2.12479018
+          packages: 'platform-tools'
           log-accepted-android-sdk-licenses: 'false'
 
       - name: Install Android SDK
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018'
 
       - name: Extract source
         run: unzip -q /tmp/OUR-MUSIC-4.6.8-source.zip -d source
